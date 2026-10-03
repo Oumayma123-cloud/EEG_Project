@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Métavers NICU — Command Center RV</title>
+    <!-- Three.js et dépendances -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script>
+class VRButton {
+	static createButton( renderer ) {
+		const button = document.createElement( 'button' );
+		function showEnterVR() {
+			let currentSession = null;
+			async function onSessionStarted( session ) {
+				session.addEventListener( 'end', onSessionEnded );
+				await renderer.xr.setSession( session );
+				button.textContent = 'EXIT VR';
+				currentSession = session;
+			}
+			function onSessionEnded() {
+				currentSession.removeEventListener( 'end', onSessionEnded );
+				button.textContent = 'ENTER VR';
+				currentSession = null;
+			}
+			button.style.display = '';
+			button.style.cursor = 'pointer';
+			button.style.left = 'calc(50% - 50px)';
+			button.style.width = '100px';
+			button.textContent = 'ENTER VR';
+			button.onmouseenter = function () { button.style.opacity = '1.0'; };
+			button.onmouseleave = function () { button.style.opacity = '0.5'; };
+			button.onclick = function () {
+				if ( currentSession === null ) {
+					const sessionInit = { optionalFeatures: [ 'local-floor', 'bounded-floor', 'hand-tracking' ] };
+					navigator.xr.requestSession( 'immersive-vr', sessionInit ).then( onSessionStarted );
+				} else {
+					currentSession.end();
+				}
+			};
+		}
+		function disableButton() {
+			button.style.display = '';
+			button.style.cursor = 'auto';
+			button.style.left = 'calc(50% - 75px)';
+			button.style.width = '150px';
+			button.onmouseenter = null;
+			button.onmouseleave = null;
+			button.onclick = null;
+		}
+		function showWebXRNotFound() {
+			disableButton();
+			button.textContent = 'VR NOT SUPPORTED';
+		}
+		function stylizeElement( element ) {
+			element.style.position = 'absolute';
+			element.style.bottom = '20px';
+			element.style.padding = '12px 6px';
+			element.style.border = '1px solid #fff';
+			element.style.borderRadius = '4px';
+			element.style.background = 'rgba(0,0,0,0.1)';
+			element.style.color = '#fff';
+			element.style.font = 'normal 13px sans-serif';
+			element.style.textAlign = 'center';
+			element.style.opacity = '0.5';
+			element.style.outline = 'none';
+			element.style.zIndex = '999';
+		}
+		if ( 'xr' in navigator ) {
+			button.id = 'VRButton';
+			button.style.display = 'none';
+			stylizeElement( button );
+			navigator.xr.isSessionSupported( 'immersive-vr' ).then( function ( supported ) {
+				supported ? showEnterVR() : showWebXRNotFound();
+			} );
+			return button;
+		} else {
+			const message = document.createElement( 'a' );
+			if ( window.isSecureContext === false ) {
+				message.href = document.location.href.replace( /^http:/, 'https:' );
+				message.innerHTML = 'WEBXR NEEDS HTTPS';
+			} else {
+				message.href = 'https://immersiveweb.dev/';
+				message.innerHTML = 'WEBXR NOT AVAILABLE';
+			}
+			message.style.left = 'calc(50% - 90px)';
+			message.style.width = '180px';
+			message.style.textDecoration = 'none';
+			stylizeElement( message );
+			return message;
+		}
+	}
+}
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { margin: 0; overflow: hidden; background: #050505; font-family: 'DM Sans', sans-serif; color: white; }
+        #info {
+            position: absolute; top: 10px; width: 100%; text-align: center;
+            z-index: 100; pointer-events: none;
+            background: linear-gradient(180deg, rgba(0,0,0,0.8) 0%, transparent 100%);
+            padding: 20px;
+        }
+        h1 { margin: 0; font-size: 1.5rem; background: linear-gradient(90deg, #a78bfa, #22d3ee); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        p { margin: 5px 0 0 0; font-size: 0.9rem; color: #94a3b8; }
+        
+        #nav-back {
+            position: absolute; top: 20px; left: 20px; z-index: 100;
+            padding: 8px 16px; background: rgba(88, 28, 135, 0.5); border: 1px solid #a78bfa;
+            border-radius: 8px; color: white; text-decoration: none; font-size: 0.8rem;
+        }
+        #nav-back:hover { background: rgba(88, 28, 135, 0.9); }
+    </style>
+</head>
+<body>
+    <a href="index.html" id="nav-back">⬅ Retour au Dashboard</a>
+    <div id="info">
+        <h1>Métavers NICU (Service de Néonatalogie)</h1>
+        <p>Salle de surveillance virtuelle. Les données sont envoyées par les agents JADE en temps réel.</p>
+    </div>
+
+    <script>
+        let scene, camera, renderer, controls;
+        let incubators = [];
+        let clock = new THREE.Clock();
+
+        init();
+        animate();
+
+        function init() {
+            const container = document.createElement('div');
+            document.body.appendChild(container);
+
+            // 1. Scène et Caméra
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a1a);
+            scene.fog = new THREE.Fog(0x0a0a1a, 5, 20);
+
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 50);
+            camera.position.set(0, 1.6, 6); // Hauteur des yeux humains (1.6m)
+
+            // 2. Lumières
+            scene.add(new THREE.AmbientLight(0x202040, 1.5));
+            const mainLight = new THREE.DirectionalLight(0xffffff, 0.5);
+            mainLight.position.set(0, 10, 5);
+            scene.add(mainLight);
+
+            // 3. Sol de la salle (Hôpital)
+            const floorGeo = new THREE.PlaneGeometry(20, 20);
+            const floorMat = new THREE.MeshStandardMaterial({ 
+                color: 0x111122, roughness: 0.2, metalness: 0.8 
+            });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            scene.add(floor);
+
+            // Grille pour donner un effet high-tech
+            const grid = new THREE.GridHelper(20, 40, 0x3b82f6, 0x1e3a8a);
+            grid.position.y = 0.01;
+            scene.add(grid);
+
+            // 4. Création des couveuses (Bébés)
+            createIncubators();
+
+            // 5. Rendu et WebXR (VR)
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.xr.enabled = true; // ACTIVATION DE LA RÉALITÉ VIRTUELLE
+            container.appendChild(renderer.domElement);
+            document.body.appendChild(VRButton.createButton(renderer));
+
+            // Contrôles pour naviguer sans casque
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.target.set(0, 1, 0);
+            controls.update();
+
+            window.addEventListener('resize', onWindowResize);
+
+            // 6. Démarrer la simulation des données (Simulation JADE)
+            setInterval(fetchDataAndSimulate, 2000);
+        }
+
+        function createIncubators() {
+            // Positions dans la pièce
+            const positions = [
+                { x: -3, z: -2, id: "Bébé 1" },
+                { x: 3, z: -2, id: "Bébé 2" },
+                { x: -3, z: 2, id: "Bébé 3" },
+                { x: 3, z: 2, id: "Bébé 4" }
+            ];
+
+            const bedGeo = new THREE.BoxGeometry(1.2, 0.8, 2);
+            const glassGeo = new THREE.BoxGeometry(1.2, 0.6, 2);
+
+            positions.forEach(pos => {
+                const group = new THREE.Group();
+                group.position.set(pos.x, 0.4, pos.z);
+
+                // Base du lit
+                const bedMat = new THREE.MeshStandardMaterial({ color: 0xcccccc });
+                const bed = new THREE.Mesh(bedGeo, bedMat);
+                group.add(bed);
+
+                // Couveuse en verre
+                const glassMat = new THREE.MeshStandardMaterial({ 
+                    color: 0x88ccff, transparent: true, opacity: 0.3, roughness: 0.1 
+                });
+                const glass = new THREE.Mesh(glassGeo, glassMat);
+                glass.position.y = 0.7;
+                group.add(glass);
+
+                // Lumière d'état au-dessus de la couveuse
+                const light = new THREE.PointLight(0x34d399, 2, 4); // Vert par défaut
+                light.position.set(0, 1.5, 0);
+                group.add(light);
+
+                // Étiquette 3D (Créée avec un canvas)
+                const sprite = createTextSprite(pos.id + "\nStatut: NORMAL");
+                sprite.position.set(0, 2.2, 0);
+                group.add(sprite);
+
+                scene.add(group);
+
+                incubators.push({
+                    id: pos.id,
+                    group: group,
+                    light: light,
+                    sprite: sprite,
+                    targetColor: new THREE.Color(0x34d399),
+                    state: "NORMAL"
+                });
+            });
+        }
+
+        // Créer une étiquette texte 3D
+        function createTextSprite(text) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.fillStyle = 'rgba(20, 20, 40, 0.8)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = 'white';
+            ctx.lineWidth = 10;
+            ctx.strokeRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.font = 'Bold 40px sans-serif';
+            ctx.fillStyle = 'white';
+            ctx.textAlign = 'center';
+            const lines = text.split('\n');
+            ctx.fillText(lines[0], 256, 100);
+            ctx.fillStyle = text.includes("CRITIQUE") ? '#ef4444' : '#34d399';
+            ctx.fillText(lines[1] || "", 256, 170);
+
+            const texture = new THREE.CanvasTexture(canvas);
+            const spriteMat = new THREE.SpriteMaterial({ map: texture });
+            const sprite = new THREE.Sprite(spriteMat);
+            sprite.scale.set(2, 1, 1);
+            return sprite;
+        }
+
+        // Mettre à jour le texte du Sprite
+        function updateSpriteText(sprite, text, isCrit) {
+            const canvas = sprite.material.map.image;
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.fillStyle = isCrit ? 'rgba(80, 10, 10, 0.9)' : 'rgba(20, 20, 40, 0.8)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = isCrit ? '#ef4444' : '#34d399';
+            ctx.lineWidth = 10;
+            ctx.strokeRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.font = 'Bold 40px sans-serif';
+            ctx.fillStyle = 'white';
+            ctx.textAlign = 'center';
+            const lines = text.split('\n');
+            ctx.fillText(lines[0], 256, 100);
+            ctx.fillStyle = isCrit ? '#fca5a5' : '#34d399';
+            ctx.fillText(lines[1] || "", 256, 170);
+            
+            sprite.material.map.needsUpdate = true;
+        }
+
+        // Simulation : récupérer les données des agents
+        async function fetchDataAndSimulate() {
+            try {
+                // On récupère vos données générées par JADE (depuis app_3d_interface_neonatal.py)
+                const res = await fetch('/api/data');
+                const data = await res.json();
+                
+                if(!data || data.length === 0) return;
+
+                // Pour la démo, on distribue des états aléatoires basés sur vos données
+                incubators.forEach((inc, index) => {
+                    // On prend un segment au hasard dans vos données
+                    const randomSegment = data[Math.floor(Math.random() * data.length)];
+                    const urgence = randomSegment.urgence || randomSegment.Urgence || 'NORMAL';
+                    const prob = randomSegment.probabilite || randomSegment.probability || 0.1;
+
+                    inc.state = urgence;
+                    
+                    if (urgence === 'CRITIQUE') {
+                        inc.targetColor.setHex(0xef4444); // Rouge Alarme
+                        updateSpriteText(inc.sprite, inc.id + "\nCRITIQUE (" + Math.round(prob*100) + "%)", true);
+                    } else if (urgence === 'MOYEN') {
+                        inc.targetColor.setHex(0xfbbf24); // Jaune
+                        updateSpriteText(inc.sprite, inc.id + "\nMOYEN (" + Math.round(prob*100) + "%)", false);
+                    } else {
+                        inc.targetColor.setHex(0x34d399); // Vert
+                        updateSpriteText(inc.sprite, inc.id + "\nNORMAL", false);
+                    }
+                });
+
+            } catch (e) {
+                console.error("Erreur lecture API: ", e);
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            renderer.setAnimationLoop(render);
+        }
+
+        function render() {
+            const time = clock.getElapsedTime();
+
+            // Animation des alarmes
+            incubators.forEach(inc => {
+                // Transition fluide des couleurs de lumière
+                inc.light.color.lerp(inc.targetColor, 0.1);
+                
+                // Si critique, faire clignoter (effet alarme gyrophare)
+                if (inc.state === 'CRITIQUE') {
+                    inc.light.intensity = 2 + Math.sin(time * 10) * 1.5;
+                    // Faire légèrement rebondir l'étiquette
+                    inc.sprite.position.y = 2.2 + Math.sin(time * 8) * 0.1;
+                } else {
+                    inc.light.intensity = 1.5;
+                    inc.sprite.position.y = 2.2 + Math.sin(time * 2) * 0.05;
+                }
+            });
+
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>

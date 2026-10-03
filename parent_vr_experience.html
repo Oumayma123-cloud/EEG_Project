@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cocon NICU — Espace Parents Immersif</title>
+    
+    <!-- CDNs: Tailwind, GSAP, Three.js, OrbitControls -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        outfit: ['Outfit', 'sans-serif']
+                    },
+                    colors: {
+                        brand: {
+                            mint: '#e6f4f1',
+                            mintDark: '#0ea5e9',
+                            lavender: '#f3e8ff',
+                            sky: '#e0f2fe'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+        
+        /* Glassmorphism Styling */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.75);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            box-shadow: 0 8px 32px rgba(31, 38, 135, 0.04);
+        }
+
+        .glass-panel-dark {
+            background: rgba(15, 23, 42, 0.55);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+        }
+        
+        /* Smooth transitions for Day/Night shifts */
+        .theme-transition {
+            transition: background 1.5s ease, color 1.0s ease, border-color 1.0s ease;
+        }
+        
+        /* Scrollbar styling */
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(139, 92, 246, 0.2);
+            border-radius: 99px;
+        }
+    </style>
+</head>
+<body class="theme-transition bg-gradient-to-tr from-[#f3e8ff]/60 via-[#e0f2fe]/40 to-[#e6f4f1]/60 w-screen h-screen relative select-none">
+    
+    <!-- 3D Canvas Background -->
+    <div id="canvas-container" class="absolute inset-0 z-0"></div>
+
+    <!-- Background music node and notification overlays -->
+    <div id="audio-hint" class="absolute top-4 left-4 z-50 flex items-center gap-2">
+        <button id="btn-sound" class="p-3 bg-white/80 hover:bg-white rounded-full border border-slate-100 shadow-sm transition-all duration-300 flex items-center justify-center text-lg">
+            🔈
+        </button>
+        <button id="btn-daynight" class="p-3 bg-white/80 hover:bg-white rounded-full border border-slate-100 shadow-sm transition-all duration-300 flex items-center justify-center text-lg">
+            ☀️
+        </button>
+        <a href="interface_cerveau_neonatal_vr.html" class="px-4 py-2.5 bg-white/80 hover:bg-white rounded-xl border border-slate-100 shadow-sm transition-all duration-300 text-xs font-semibold text-slate-600 flex items-center gap-2">
+            🩺 Mode Clinique
+        </a>
+    </div>
+
+    <!-- UI Overlay Shell -->
+    <div id="ui-wrapper" class="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between p-6 sm:p-8">
+        
+        <!-- Header -->
+        <header class="flex justify-between items-center w-full pointer-events-auto">
+            <div class="flex items-center gap-4">
+                <div class="w-12 h-12 rounded-full bg-gradient-to-tr from-purple-300 to-indigo-300 flex items-center justify-center text-2xl shadow-inner animate-bounce" style="animation-duration: 6s;">
+                    👶
+                </div>
+                <div>
+                    <h1 class="font-outfit font-bold text-lg text-slate-800 tracking-wide" id="head-title">Cocon de Lucas</h1>
+                    <p class="text-[10px] text-slate-400 font-semibold tracking-wider uppercase" id="head-subtitle">NICU · Surveillance Douce</p>
+                </div>
+            </div>
+            
+            <!-- Center Live Badge -->
+            <div id="live-badge" class="px-4 py-1.5 rounded-full border border-green-200 bg-green-50/80 text-green-600 flex items-center gap-2 shadow-sm">
+                <span class="w-2.5 h-2.5 bg-green-500 rounded-full animate-ping"></span>
+                <span class="text-xs font-bold font-outfit uppercase tracking-wider">Connexion Active</span>
+            </div>
+        </header>
+
+        <!-- Main Body Grid: Left & Right Panels -->
+        <main class="grid grid-cols-1 lg:grid-cols-4 gap-6 my-auto items-stretch h-[72vh]">
+            
+            <!-- LEFT COLUMN: Live status, Wellness Gauge, Timeline -->
+            <div class="lg:col-span-1 flex flex-col gap-5 justify-between pointer-events-auto">
+                
+                <!-- Live Condition -->
+                <div class="glass-panel rounded-3xl p-5 flex flex-col justify-center theme-transition" id="card-status">
+                    <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">État Actuel</span>
+                    <h2 class="font-outfit font-extrabold text-xl text-emerald-500 mt-1 flex items-center gap-2" id="status-title">
+                        🟢 Bébé est calme
+                    </h2>
+                    <div class="flex justify-between text-xs text-slate-500 mt-4 border-t border-slate-100/50 pt-3">
+                        <div>Surveillance : <strong class="text-emerald-500">Active</strong></div>
+                        <div>Mise à jour : <strong id="status-time">14:35</strong></div>
+                    </div>
+                </div>
+
+                <!-- Wellness Gauge -->
+                <div class="glass-panel rounded-3xl p-6 flex flex-col items-center text-center theme-transition" id="card-wellness">
+                    <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-3">Indice de Douceur</span>
+                    
+                    <div class="relative w-36 h-36 flex items-center justify-center my-1">
+                        <svg class="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+                            <path class="text-slate-100" stroke-width="2.5" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                            <path id="wellness-gauge" class="text-indigo-400 transition-all duration-1000" stroke-dasharray="96, 100" stroke-width="2.5" stroke-linecap="round" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                        </svg>
+                        <div class="absolute flex flex-col items-center">
+                            <span class="text-3xl font-extrabold font-outfit text-slate-800" id="wellness-val">96</span>
+                            <span class="text-[10px] text-slate-400 uppercase font-bold tracking-wider mt-0.5" id="wellness-text">Excellent</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Timeline -->
+                <div class="glass-panel rounded-3xl p-5 flex-1 flex flex-col justify-between overflow-hidden theme-transition" id="card-timeline">
+                    <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-3 block">Historique de la journée</span>
+                    
+                    <div class="space-y-4 flex-1 overflow-y-auto pr-1" id="timeline-flow">
+                        <!-- Step 1 -->
+                        <div class="flex gap-3 relative">
+                            <div class="flex flex-col items-center">
+                                <div class="w-2.5 h-2.5 bg-indigo-400 rounded-full"></div>
+                                <div class="w-0.5 h-8 bg-slate-100"></div>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-mono text-slate-400">14:30</span>
+                                <p class="text-xs font-semibold text-slate-700">Sommeil paisible</p>
+                            </div>
+                        </div>
+                        <!-- Step 2 -->
+                        <div class="flex gap-3 relative">
+                            <div class="flex flex-col items-center">
+                                <div class="w-2.5 h-2.5 bg-indigo-300 rounded-full"></div>
+                                <div class="w-0.5 h-8 bg-slate-100"></div>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-mono text-slate-400">12:00</span>
+                                <p class="text-xs font-semibold text-slate-700">Activité stable</p>
+                            </div>
+                        </div>
+                        <!-- Step 3 -->
+                        <div class="flex gap-3 relative">
+                            <div class="flex flex-col items-center">
+                                <div class="w-2.5 h-2.5 bg-indigo-200 rounded-full"></div>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-mono text-slate-400">09:00</span>
+                                <p class="text-xs font-semibold text-slate-700">Monitoring démarré</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- CENTER COLUMN (SPACER FOR 3D VIEW) -->
+            <div class="lg:col-span-2 flex flex-col justify-end items-center pointer-events-none">
+                <!-- Floating Lobe Details Popup if active -->
+                <div id="lobe-detail-card" class="glass-panel rounded-3xl p-5 mb-4 max-w-sm pointer-events-auto transform scale-90 opacity-0 translate-y-4 transition-all duration-500 text-center relative">
+                    <button onclick="hideLobeDetail()" class="absolute top-3 right-3 text-slate-400 hover:text-slate-600 text-sm">✕</button>
+                    <span id="detail-lobe-tag" class="text-[9px] uppercase font-bold tracking-widest text-indigo-500 bg-indigo-50 px-2 py-0.5 rounded-full">Aire Frontale</span>
+                    <h3 id="detail-lobe-title" class="font-outfit font-bold text-slate-800 text-base mt-2">Développement & Mouvement</h3>
+                    <p id="detail-lobe-desc" class="text-xs text-slate-500 mt-2 leading-relaxed">Cette zone aide à coordonner les mouvements réflexes précoces. Son activité est stable et normale.</p>
+                </div>
+            </div>
+
+            <!-- RIGHT COLUMN: AI Explanation, AI Assistant Chat -->
+            <div class="lg:col-span-1 flex flex-col gap-5 justify-between pointer-events-auto">
+                
+                <!-- AI Explanation -->
+                <div class="glass-panel rounded-3xl p-5 flex flex-col justify-between theme-transition" id="card-ai">
+                    <div>
+                        <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Interprétation IA</span>
+                        <h3 class="font-outfit font-bold text-slate-800 text-base mt-1" id="ai-title">Activité Normale</h3>
+                        <p class="text-xs text-slate-500 mt-2 leading-relaxed" id="ai-desc">
+                            L'activité cérébrale de votre bébé est calme. Aucune décharge inhabituelle n'a été détectée.
+                        </p>
+                    </div>
+
+                    <div class="mt-4 pt-3 border-t border-slate-100/50">
+                        <div class="flex justify-between text-[10px] font-bold text-slate-400 uppercase mb-1">
+                            <span>Confiance de l'analyse</span>
+                            <span id="ai-conf-val">98%</span>
+                        </div>
+                        <div class="w-full bg-slate-100/80 h-2 rounded-full overflow-hidden">
+                            <div id="ai-conf-bar" class="bg-gradient-to-r from-purple-400 to-indigo-500 h-full rounded-full transition-all duration-1000" style="width: 98%;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- AI Assistant Chat -->
+                <div class="glass-panel rounded-3xl p-5 flex-1 flex flex-col justify-between theme-transition" id="card-assistant">
+                    <div>
+                        <div class="flex items-center gap-2 mb-3">
+                            <span class="text-lg">🤖</span>
+                            <h3 class="font-outfit font-bold text-slate-800 text-sm">Assistant Cocon</h3>
+                        </div>
+                        <div class="bg-white/40 rounded-2xl p-3 border border-white/50 text-xs text-slate-600 leading-relaxed shadow-inner" id="assistant-bubble">
+                            Bonjour ! Je veille sur l'activité cérébrale de votre bébé. Tout est parfaitement stable. N'hésitez pas à cliquer sur le cerveau pour découvrir ses aires d'activité.
+                        </div>
+                    </div>
+
+                    <!-- Discover mode Toggle -->
+                    <div class="mt-4">
+                        <button id="btn-discover" class="w-full py-2.5 px-4 bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white rounded-2xl text-xs font-bold shadow-sm transition-all duration-300 hover:scale-[1.02] active:scale-95">
+                            📚 Découvrir le Cerveau
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+
+        </main>
+
+        <!-- Footer / Control Panel -->
+        <footer class="flex flex-col md:flex-row items-center justify-between w-full pointer-events-auto gap-4">
+            
+            <!-- Controls: Play, Reset, Zoom -->
+            <div class="flex gap-2 bg-white/70 backdrop-blur-md rounded-2xl p-1.5 border border-white/40 shadow-sm" id="footer-controls">
+                <button id="ctrl-play" class="py-2 px-4 hover:bg-slate-50 text-slate-600 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5">
+                    ⏸️ Pause
+                </button>
+                <button id="ctrl-reset" class="py-2 px-4 hover:bg-slate-50 text-slate-600 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5">
+                    🔄 Recentrer
+                </button>
+                <button id="ctrl-zoom" class="py-2 px-4 hover:bg-slate-50 text-slate-600 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5">
+                    🔍 Zoom
+                </button>
+            </div>
+
+            <!-- Mode VR trigger -->
+            <div>
+                <button id="btn-vr" class="py-3 px-6 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-2xl text-xs flex items-center gap-2 shadow-lg transition-all duration-300 hover:scale-105 active:scale-95">
+                    🥽 Entrer en Mode Immersif
+                </button>
+            </div>
+            
+        </footer>
+
+    </div>
+
+    <!-- WebXR Immersive overlay -->
+    <div id="vr-overlay" class="hidden fixed inset-0 z-40 bg-slate-950/90 backdrop-blur-md flex flex-col justify-between p-12 text-white pointer-events-none">
+        <header class="flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <span class="text-3xl">🥽</span>
+                <div>
+                    <h2 class="font-outfit font-extrabold text-xl tracking-wide">Espace Calme 3D</h2>
+                    <p class="text-xs text-slate-400">Mode Immersif Parenteral</p>
+                </div>
+            </div>
+            <button id="btn-exit-vr" class="pointer-events-auto px-5 py-2.5 bg-white/10 hover:bg-white/20 rounded-xl font-bold text-xs border border-white/10 transition-all">
+                Quitter la vue immersive
+            </button>
+        </header>
+
+        <div class="flex justify-center items-center flex-1 my-8">
+            <div class="glass-panel-dark rounded-3xl p-8 max-w-md text-center pointer-events-auto animate-pulse" style="animation-duration: 5s;">
+                <span class="text-2xl block mb-2">⭐</span>
+                <p class="text-sm font-light leading-relaxed text-slate-200">
+                    "Installez-vous confortablement. Le cerveau de votre bébé s'anime au rythme de son activité douce. L'équipe médicale veille en permanence."
+                </p>
+            </div>
+        </div>
+
+        <footer class="flex justify-center gap-4 text-xs text-slate-500 font-mono">
+            <span>COCON NICU · IMMERSION ACTIVE</span>
+        </footer>
+    </div>
+
+    <!-- Script Block -->
+    <script>
+        // --- 1. Sound synth setup (Calming soundscape) ---
+        let audioCtx = null;
+        let ambientGain = null;
+        let isPlayingSound = false;
+
+        function toggleAmbientMusic() {
+            const btn = document.getElementById('btn-sound');
+            if (isPlayingSound) {
+                if (audioCtx) {
+                    audioCtx.close();
+                    audioCtx = null;
+                }
+                btn.textContent = '🔈';
+                isPlayingSound = false;
+            } else {
+                try {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    ambientGain = audioCtx.createGain();
+                    ambientGain.gain.setValueAtTime(0.0, audioCtx.currentTime);
+                    ambientGain.gain.linearRampToValueAtTime(0.08, audioCtx.currentTime + 3.0); // Fade in
+
+                    // Soft resonant lowpass filter
+                    const filter = audioCtx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(280, audioCtx.currentTime);
+                    filter.Q.setValueAtTime(2.0, audioCtx.currentTime);
+
+                    // Sweep the filter frequency slowly
+                    const lfo = audioCtx.createOscillator();
+                    lfo.frequency.setValueAtTime(0.03, audioCtx.currentTime); // very slow sweep
+                    const lfoGain = audioCtx.createGain();
+                    lfoGain.gain.setValueAtTime(120, audioCtx.currentTime);
+                    lfo.connect(lfoGain);
+                    lfoGain.connect(filter.frequency);
+                    lfo.start();
+
+                    // Beautiful minor 7th chord (D2, A2, C3, E3, A3)
+                    const chord = [73.42, 110.00, 130.81, 164.81, 220.00];
+                    chord.forEach((f, index) => {
+                        const osc = audioCtx.createOscillator();
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(f, audioCtx.currentTime);
+
+                        // Slow pitch fine detune module
+                        const detuneLfo = audioCtx.createOscillator();
+                        detuneLfo.frequency.setValueAtTime(0.05 + index * 0.02, audioCtx.currentTime);
+                        const detuneGain = audioCtx.createGain();
+                        detuneGain.gain.setValueAtTime(8, audioCtx.currentTime);
+                        detuneLfo.connect(detuneGain);
+                        detuneGain.connect(osc.detune);
+                        detuneLfo.start();
+
+                        osc.connect(filter);
+                        osc.start();
+                    });
+
+                    filter.connect(ambientGain);
+                    ambientGain.connect(audioCtx.destination);
+                    btn.textContent = '🔊';
+                    isPlayingSound = true;
+                } catch(e) {
+                    console.error("Audio Context initialization failed", e);
+                }
+            }
+        }
+        document.getElementById('btn-sound').onclick = toggleAmbientMusic;
+
+        // --- 2. Day/Night theme toggler ---
+        let isNight = false;
+        function toggleDayNight() {
+            const body = document.body;
+            const btn = document.getElementById('btn-daynight');
+            const cards = ['card-status', 'card-wellness', 'card-timeline', 'card-ai', 'card-assistant', 'footer-controls'];
+            
+            isNight = !isNight;
+            if (isNight) {
+                // Background Night Sky gradient
+                body.className = "theme-transition bg-gradient-to-tr from-[#020617] via-[#0f172a] to-[#1e1b4b] w-screen h-screen relative select-none text-white";
+                btn.textContent = '🌙';
+                
+                cards.forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) {
+                        el.classList.remove('glass-panel');
+                        el.classList.add('glass-panel-dark');
+                    }
+                });
+                
+                // Adjust text colors
+                document.getElementById('head-title').className = "font-outfit font-bold text-lg text-slate-100 tracking-wide";
+                document.getElementById('ai-title').className = "font-outfit font-bold text-slate-100 text-base mt-1";
+                
+                // Make stars appear in 3D
+                if (starField) starField.visible = true;
+                if (moonMesh) moonMesh.visible = true;
+                if (lightRings) lightRings.visible = false;
+            } else {
+                // Return to Day Light gradient
+                body.className = "theme-transition bg-gradient-to-tr from-[#f3e8ff]/60 via-[#e0f2fe]/40 to-[#e6f4f1]/60 w-screen h-screen relative select-none text-slate-800";
+                btn.textContent = '☀️';
+                
+                cards.forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) {
+                        el.classList.remove('glass-panel-dark');
+                        el.classList.add('glass-panel');
+                    }
+                });
+                
+                document.getElementById('head-title').className = "font-outfit font-bold text-lg text-slate-800 tracking-wide";
+                document.getElementById('ai-title').className = "font-outfit font-bold text-slate-800 text-base mt-1";
+                
+                if (starField) starField.visible = false;
+                if (moonMesh) moonMesh.visible = false;
+                if (lightRings) lightRings.visible = true;
+            }
+        }
+        document.getElementById('btn-daynight').onclick = toggleDayNight;
+
+        // --- 3. Interactive Regions and Learn Mode ---
+        const LOBES_INFO = {
+            frontal: {
+                tag: "Aire Frontale",
+                title: "Développement & Attention",
+                desc: "Cette aire soutient l'éveil doux et la coordination des mouvements reflexes du nouveau-né. Tout est normal."
+            },
+            temporal: {
+                tag: "Aire Temporale",
+                title: "Sons & Voix Parentales",
+                desc: "C'est ici que votre bébé traite les voix réconfortantes de ses parents et les berceuses de la chambre."
+            },
+            parietal: {
+                tag: "Aire Pariétale",
+                title: "Toucher & Sensibilité",
+                desc: "Cette région s'active lorsque vous lui tenez la main ou lui donnez un baiser rassurant."
+            },
+            occipital: {
+                tag: "Aire Occipitale",
+                title: "Premières Perceptions",
+                desc: "Cette zone l'aide à analyser la lumière tamisée du cocon NICU. L'activité est parfaitement calme."
+            },
+            cerebellum: {
+                tag: "Cervelet",
+                title: "Équilibre & Posture",
+                desc: "Le cervelet régule le tonus musculaire doux de votre enfant. Le tracé est stable et sain."
+            }
+        };
+
+        function showLobeDetail(key) {
+            const info = LOBES_INFO[key];
+            if (!info) return;
+            
+            const card = document.getElementById('lobe-detail-card');
+            document.getElementById('detail-lobe-tag').textContent = info.tag;
+            document.getElementById('detail-lobe-title').textContent = info.title;
+            document.getElementById('detail-lobe-desc').textContent = info.desc;
+            
+            card.classList.remove('scale-90', 'opacity-0', 'translate-y-4');
+            card.classList.add('scale-100', 'opacity-100', 'translate-y-0');
+        }
+
+        function hideLobeDetail() {
+            const card = document.getElementById('lobe-detail-card');
+            card.classList.add('scale-90', 'opacity-0', 'translate-y-4');
+            card.classList.remove('scale-100', 'opacity-100', 'translate-y-0');
+        }
+
+        let isDiscoverMode = false;
+        document.getElementById('btn-discover').onclick = () => {
+            isDiscoverMode = !isDiscoverMode;
+            const btn = document.getElementById('btn-discover');
+            const bubble = document.getElementById('assistant-bubble');
+            if (isDiscoverMode) {
+                btn.textContent = "📖 Quitter la découverte";
+                bubble.textContent = "Mode Découverte actif ! Cliquez sur les différentes sphères lumineuses du cerveau pour comprendre le rôle de chaque aire cérébrale.";
+                // Reset camera sweeps to highlight regions
+                gsap.to(camera.position, { x: 0, y: 0.8, z: 2.2, duration: 1.5 });
+            } else {
+                btn.textContent = "📚 Découvrir le Cerveau";
+                bubble.textContent = "Bonjour ! Je veille sur l'activité cérébrale de votre bébé. Tout est parfaitement stable. N'hésitez pas à cliquer sur le cerveau pour découvrir ses aires d'activité.";
+                hideLobeDetail();
+            }
+        };
+
+        // --- 4. WebXR/VR Immersive Overlay toggles ---
+        const btnVR = document.getElementById('btn-vr');
+        const btnExitVR = document.getElementById('btn-exit-vr');
+        const vrOverlay = document.getElementById('vr-overlay');
+        const uiWrapper = document.getElementById('ui-wrapper');
+
+        btnVR.onclick = () => {
+            vrOverlay.classList.remove('hidden');
+            uiWrapper.classList.add('pointer-events-none', 'opacity-10');
+            // Animate camera closer
+            gsap.to(camera.position, { x: 0, y: 0.2, z: 1.4, duration: 2.0 });
+        };
+        btnExitVR.onclick = () => {
+            vrOverlay.classList.add('hidden');
+            uiWrapper.classList.remove('pointer-events-none', 'opacity-10');
+            gsap.to(camera.position, { x: 0, y: 0.2, z: 2.5, duration: 2.0 });
+        };
+
+        // --- 5. Three.js Scene Setup ---
+        let scene, camera, renderer, brainMesh, orbitControls;
+        let starField, moonMesh, lightRings;
+        let isRotating = true;
+        
+        // Define groups for lobes to color them independently
+        let lobes = {
+            frontal: [],
+            temporal: [],
+            parietal: [],
+            occipital: [],
+            cerebellum: []
+        };
+        let lobeSpheres = [];
+
+        function init3DScene() {
+            const container = document.getElementById('canvas-container');
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+
+            scene = new THREE.Scene();
+            
+            camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
+            camera.position.set(0, 0.2, 2.5);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            orbitControls = new THREE.OrbitControls(camera, renderer.domElement);
+            orbitControls.enableDamping = true;
+            orbitControls.dampingFactor = 0.05;
+            orbitControls.minDistance = 1.1;
+            orbitControls.maxDistance = 4.5;
+
+            // Ambient + Directional soft lights
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const pointLight = new THREE.PointLight(0xa755f7, 0.8, 10);
+            pointLight.position.set(2, 2, 2);
+            scene.add(pointLight);
+
+            // 1. Brain Point Cloud Construction
+            const particleCount = 2000;
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(particleCount * 3);
+            const colors = new Float32Array(particleCount * 3);
+            
+            const colorDefault = new THREE.Color(0x818cf8); // Indigo initial
+
+            for (let i = 0; i < particleCount; i++) {
+                const u = Math.random();
+                const v = Math.random();
+                const theta = u * 2.0 * Math.PI;
+                const phi = Math.acos(2.0 * v - 1.0);
+                
+                let r = 0.7;
+                // Shape forming lobes
+                const hemisphereGap = Math.abs(Math.cos(theta)) < 0.06 ? 0.82 : 1.0; 
+                const gyri = 1.0 + 0.06 * Math.sin(theta * 12) * Math.sin(phi * 12);
+                const zScale = 1.25; 
+                
+                r = r * hemisphereGap * gyri;
+                
+                const x = r * Math.sin(phi) * Math.cos(theta);
+                const y = r * Math.sin(phi) * Math.sin(theta);
+                const z = r * Math.cos(phi) * zScale;
+                
+                positions[i*3] = x;
+                positions[i*3+1] = y;
+                positions[i*3+2] = z;
+                
+                colors[i*3] = colorDefault.r;
+                colors[i*3+1] = colorDefault.g;
+                colors[i*3+2] = colorDefault.b;
+
+                // Group particle index into lobes based on spatial positions
+                if (z > 0.25) {
+                    lobes.frontal.push(i);
+                } else if (y < -0.2 && z < 0) {
+                    lobes.cerebellum.push(i);
+                } else if (z < -0.2) {
+                    lobes.occipital.push(i);
+                } else if (Math.abs(x) > 0.35) {
+                    lobes.temporal.push(i);
+                } else {
+                    lobes.parietal.push(i);
+                }
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            const material = new THREE.PointsMaterial({
+                size: 0.024,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.8,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+
+            brainMesh = new THREE.Points(geometry, material);
+            scene.add(brainMesh);
+
+            // 2. Add Selectable Lobe Glow Spheres
+            const lobeCentroids = {
+                frontal: new THREE.Vector3(0, 0.1, 0.5),
+                temporal: new THREE.Vector3(0.5, -0.1, 0),
+                parietal: new THREE.Vector3(0, 0.38, -0.1),
+                occipital: new THREE.Vector3(0, 0, -0.5),
+                cerebellum: new THREE.Vector3(0, -0.3, -0.3)
+            };
+
+            const canvasGlow = document.createElement('canvas');
+            canvasGlow.width = 64; canvasGlow.height = 64;
+            const ctxG = canvasGlow.getContext('2d');
+            const grad = ctxG.createRadialGradient(32, 32, 0, 32, 32, 32);
+            grad.addColorStop(0, 'rgba(255,255,255,1)');
+            grad.addColorStop(0.2, 'rgba(255,255,255,0.7)');
+            grad.addColorStop(0.5, 'rgba(255,255,255,0.1)');
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctxG.fillStyle = grad;
+            ctxG.fillRect(0,0,64,64);
+            const textureGlow = new THREE.CanvasTexture(canvasGlow);
+
+            Object.keys(lobeCentroids).forEach(key => {
+                const pos = lobeCentroids[key];
+                const mat = new THREE.SpriteMaterial({
+                    map: textureGlow,
+                    color: 0xa855f7,
+                    transparent: true,
+                    opacity: 0.9,
+                    blending: THREE.AdditiveBlending
+                });
+                const sprite = new THREE.Sprite(mat);
+                sprite.position.copy(pos);
+                sprite.scale.set(0.25, 0.25, 1.0);
+                sprite.userData = { lobeKey: key };
+                scene.add(sprite);
+                lobeSpheres.push(sprite);
+            });
+
+            // 3. Floating Light Rings
+            lightRings = new THREE.Group();
+            const ringGeo = new THREE.RingGeometry(0.85, 0.86, 64);
+            const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.25 });
+            const ring1 = new THREE.Mesh(ringGeo, ringMat);
+            ring1.rotation.x = Math.PI / 2.3;
+            lightRings.add(ring1);
+            
+            const ring2 = new THREE.Mesh(ringGeo, ringMat);
+            ring2.rotation.y = Math.PI / 4;
+            ring2.scale.setScalar(1.05);
+            lightRings.add(ring2);
+            scene.add(lightRings);
+
+            // 4. StarField (For Night mode)
+            const starCount = 600;
+            const starGeo = new THREE.BufferGeometry();
+            const starPos = new Float32Array(starCount * 3);
+            for (let i = 0; i < starCount; i++) {
+                starPos[i*3] = (Math.random() - 0.5) * 15;
+                starPos[i*3+1] = (Math.random() - 0.5) * 15;
+                starPos[i*3+2] = (Math.random() - 0.5) * 15;
+            }
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+            const starMat = new THREE.PointsMaterial({ size: 0.035, color: 0xffffff, transparent: true, opacity: 0.6 });
+            starField = new THREE.Points(starGeo, starMat);
+            starField.visible = false;
+            scene.add(starField);
+
+            // 5. Moon Mesh (For Night mode)
+            const moonGeo = new THREE.SphereGeometry(0.12, 16, 16);
+            const moonMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.95 });
+            moonMesh = new THREE.Mesh(moonGeo, moonMat);
+            moonMesh.position.set(-1.2, 0.8, -0.6);
+            moonMesh.visible = false;
+            scene.add(moonMesh);
+
+            // 6. Raycast Picking
+            const raycaster = new THREE.Raycaster();
+            const mouse = new THREE.Vector2();
+
+            window.addEventListener('click', (e) => {
+                mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+                mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObjects(lobeSpheres);
+                if (intersects.length > 0) {
+                    const key = intersects[0].object.userData.lobeKey;
+                    showLobeDetail(key);
+                }
+            });
+
+            // 7. Render Loop
+            const clock = new THREE.Clock();
+            function animate() {
+                requestAnimationFrame(animate);
+                const t = clock.getElapsedTime();
+
+                // Slow rotation
+                if (isRotating && brainMesh) {
+                    brainMesh.rotation.y += 0.003;
+                    lightRings.rotation.z += 0.002;
+                    lobeSpheres.forEach(s => {
+                        // Keep centroids aligned with brain rotation
+                        s.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.003);
+                    });
+                }
+
+                // Breathing effect on point cloud size & scale
+                if (brainMesh) {
+                    const scale = 1.0 + 0.02 * Math.sin(t * 1.5);
+                    brainMesh.scale.setScalar(scale);
+                }
+
+                // Slow orbit of moon
+                if (moonMesh && moonMesh.visible) {
+                    moonMesh.position.x = -1.2 + 0.05 * Math.sin(t * 0.5);
+                }
+
+                // Pulsing glow on lobe spheres
+                lobeSpheres.forEach(s => {
+                    s.scale.setScalar(0.25 + 0.03 * Math.sin(t * 3.0));
+                });
+
+                orbitControls.update();
+                renderer.render(scene, camera);
+            }
+            animate();
+        }
+
+        window.addEventListener('resize', () => {
+            if (!camera || !renderer) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Controls binding
+        const btnPlay = document.getElementById('ctrl-play');
+        btnPlay.onclick = () => {
+            isRotating = !isRotating;
+            btnPlay.textContent = isRotating ? "⏸️ Pause" : "▶️ Rotation";
+        };
+
+        document.getElementById('ctrl-reset').onclick = () => {
+            gsap.to(camera.position, { x: 0, y: 0.2, z: 2.5, duration: 1.0 });
+            orbitControls.target.set(0, 0, 0);
+        };
+
+        document.getElementById('ctrl-zoom').onclick = () => {
+            const targetZ = camera.position.z > 2.0 ? 1.4 : 2.5;
+            gsap.to(camera.position, { z: targetZ, duration: 1.0 });
+        };
+
+        // Initialize 3D on load
+        window.addEventListener('DOMContentLoaded', () => {
+            init3DScene();
+            connectJADEWebSocket();
+        });
+
+        // --- 6. Live JADE Websocket & UI Sync ---
+        function changeHeatmapColor(colorHex) {
+            if (!brainMesh) return;
+            const geo = brainMesh.geometry;
+            const colors = geo.attributes.color.array;
+            const targetColor = new THREE.Color(colorHex);
+            
+            // GSAP tween colors array directly
+            gsap.to(brainMesh.material, {
+                opacity: 0.85,
+                duration: 1.0
+            });
+
+            // Smoothly animate colors of particles
+            const count = colors.length / 3;
+            for (let i = 0; i < count; i++) {
+                gsap.to(colors, {
+                    [i*3]: targetColor.r,
+                    [i*3+1]: targetColor.g,
+                    [i*3+2]: targetColor.b,
+                    duration: 1.5,
+                    onUpdate: () => {
+                        geo.attributes.color.needsUpdate = true;
+                    }
+                });
+            }
+
+            // Update Lobe glow spheres color
+            lobeSpheres.forEach(s => {
+                gsap.to(s.material.color, {
+                    r: targetColor.r,
+                    g: targetColor.g,
+                    b: targetColor.b,
+                    duration: 1.2
+                });
+            });
+        }
+
+        const messagesConfig = {
+            NORMAL: {
+                title: "🟢 Bébé est calme",
+                color: "#10b981", // Emerald green
+                aiTitle: "Activité Normale",
+                aiDesc: "L'activité cérébrale de votre bébé est calme et régulière. Aucune décharge inhabituelle n'a été détectée. La surveillance continue automatiquement.",
+                wellnessText: "Excellent",
+                moodColor: "#00f0aa",
+                assistantMsg: "Je surveille en continu. Tout se déroule idéalement. Vous pouvez explorer les aires pour plus de précisions."
+            },
+            MOYEN: {
+                title: "🟡 À surveiller",
+                color: "#f59e0b", // Amber yellow
+                aiTitle: "Vigilance Légère",
+                aiDesc: "Une légère variation de rythme a été relevée. L'équipe médicale suit le signal en continu, restez serein.",
+                wellnessText: "Stable",
+                moodColor: "#ffaa00",
+                assistantMsg: "Une variation mineure a été détectée. J'adapte ma surveillance en direct."
+            },
+            CRITIQUE: {
+                title: "🔴 Attention requise",
+                color: "#ef4444", // Red/Coral
+                aiTitle: "Vigilance Médicale",
+                aiDesc: "Une anomalie transitoire est détectée. Le personnel médical est notifié pour vérification visuelle directe. Restez confiant.",
+                wellnessText: "Surveillé",
+                moodColor: "#ff0044",
+                assistantMsg: "L'équipe de garde a été avertie automatiquement pour un examen clinique préventif."
+            }
+        };
+
+        function connectJADEWebSocket() {
+            const ws = new WebSocket('ws://127.0.0.1:8887');
+            
+            ws.onmessage = (event) => {
+                try {
+                    const msg = JSON.parse(event.data);
+                    const urgence = (msg.urgence || 'NORMAL').toUpperCase();
+                    const prob = msg.probability || 0;
+                    
+                    const cfg = messagesConfig[urgence] || messagesConfig.NORMAL;
+                    
+                    // 1. Title Status Card
+                    const statTitle = document.getElementById('status-title');
+                    if (statTitle) {
+                        statTitle.textContent = cfg.title;
+                        statTitle.style.color = cfg.color;
+                    }
+                    
+                    // 2. Last update time
+                    const d = new Date();
+                    const timeStr = d.getHours().toString().padStart(2, '0') + ':' + d.getMinutes().toString().padStart(2, '0');
+                    document.getElementById('status-time').textContent = timeStr;
+                    
+                    // 3. AI Explanation
+                    document.getElementById('ai-title').textContent = cfg.aiTitle;
+                    document.getElementById('ai-desc').textContent = cfg.aiDesc;
+                    
+                    // 4. Progress bar confidence
+                    const confidencePct = Math.round(100 - (prob * 100)); // Calmer baby = higher comfort confidence
+                    const confVal = Math.max(75, Math.min(99, confidencePct));
+                    document.getElementById('ai-conf-val').textContent = confVal + '%';
+                    document.getElementById('ai-conf-bar').style.width = confVal + '%';
+                    
+                    // 5. Wellness score circle
+                    const wScore = Math.max(60, Math.min(98, confidencePct));
+                    document.getElementById('wellness-val').textContent = wScore;
+                    document.getElementById('wellness-text').textContent = cfg.wellnessText;
+                    
+                    const wRing = document.getElementById('wellness-gauge');
+                    if (wRing) {
+                        wRing.setAttribute('stroke-dasharray', `${wScore}, 100`);
+                        if (urgence === 'CRITIQUE') wRing.setAttribute('class', 'text-red-400 transition-all duration-1000');
+                        else if (urgence === 'MOYEN') wRing.setAttribute('class', 'text-amber-400 transition-all duration-1000');
+                        else wRing.setAttribute('class', 'text-indigo-400 transition-all duration-1000');
+                    }
+
+                    // 6. Assistant bubble message
+                    document.getElementById('assistant-bubble').textContent = cfg.assistantMsg;
+                    
+                    // 7. Dynamic Timeline Event insertion
+                    const timeline = document.getElementById('timeline-flow');
+                    if (timeline) {
+                        const newEvent = document.createElement('div');
+                        newEvent.className = "flex gap-3 relative animate-fade-in";
+                        newEvent.innerHTML = `
+                            <div class="flex flex-col items-center">
+                                <div class="w-2.5 h-2.5 bg-indigo-400 rounded-full"></div>
+                                <div class="w-0.5 h-8 bg-slate-100"></div>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-mono text-slate-400">${timeStr}</span>
+                                <p class="text-xs font-semibold text-slate-700">${cfg.aiTitle} — ${cfg.wellnessText}</p>
+                            </div>
+                        `;
+                        timeline.insertBefore(newEvent, timeline.firstChild);
+                        // limit timeline children size
+                        if (timeline.children.length > 5) {
+                            timeline.removeChild(timeline.lastChild);
+                        }
+                    }
+
+                    // 8. Dynamic Heatmap shifting in Three.js
+                    changeHeatmapColor(cfg.moodColor);
+                    
+                    // 9. Day/Night automatic toggle logic if baby goes sleep
+                    if (urgence === 'NORMAL' && !isNight) {
+                        // Auto-toggle to night if calm and not night yet
+                        toggleDayNight();
+                    } else if (urgence === 'CRITIQUE' && isNight) {
+                        // Wake up scene if alert
+                        toggleDayNight();
+                    }
+
+                } catch(e) {
+                    console.error("Error processing websocket payload", e);
+                }
+            };
+
+            ws.onclose = () => {
+                document.getElementById('live-badge').className = "px-4 py-1.5 rounded-full border border-red-200 bg-red-50/80 text-red-500 flex items-center gap-2 shadow-sm";
+                document.getElementById('live-badge').innerHTML = `
+                    <span class="w-2.5 h-2.5 bg-red-500 rounded-full"></span>
+                    <span class="text-xs font-bold font-outfit uppercase tracking-wider">Hors ligne</span>
+                `;
+                setTimeout(connectJADEWebSocket, 3000);
+            };
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EEG Crisis Detection | Dashboard Multi-Agent</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --bg: #050a14;
+            --surface: #0f172a;
+            --border: rgba(0, 212, 255, 0.2);
+            --accent: #00d4ff;
+            --success: #22c55e;
+            --warning: #f97316;
+            --critical: #ef4444;
+        }
+        body {
+            font-family: 'Outfit', -apple-system, sans-serif;
+            background: var(--bg);
+            color: #e2e8f0;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .bg-grid {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background-image: linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+                              linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+            background-size: 40px 40px;
+            pointer-events: none;
+        }
+
+        .hero {
+            position: relative;
+            padding: 60px 32px 48px;
+            text-align: center;
+            background: linear-gradient(180deg, rgba(0,212,255,0.08) 0%, transparent 50%);
+            border-bottom: 1px solid var(--border);
+        }
+        .hero .logo { font-size: 4rem; margin-bottom: 16px; filter: drop-shadow(0 0 30px rgba(0,212,255,0.4)); }
+        .hero h1 { font-size: 2rem; font-weight: 700; color: var(--accent); letter-spacing: -0.03em; margin-bottom: 8px; }
+        .hero p { font-size: 1.1rem; color: #64748b; max-width: 520px; margin: 0 auto 24px; line-height: 1.5; }
+        .hero .badge {
+            display: inline-block;
+            background: rgba(0,212,255,0.15);
+            color: var(--accent);
+            padding: 8px 16px;
+            border-radius: 24px;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+
+        .main {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 48px 24px;
+        }
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 24px;
+        }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 32px 28px;
+            text-decoration: none;
+            color: inherit;
+            display: block;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+        .card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--accent), transparent);
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .card:hover {
+            border-color: rgba(0,212,255,0.4);
+            transform: translateY(-4px);
+            box-shadow: 0 12px 40px rgba(0,0,0,0.3);
+        }
+        .card:hover::before { opacity: 1; }
+        .card .icon { font-size: 2.5rem; margin-bottom: 16px; }
+        .card h2 { font-size: 1.25rem; font-weight: 600; margin-bottom: 8px; color: #f1f5f9; }
+        .card p { font-size: 0.9rem; color: #94a3b8; line-height: 1.5; }
+
+        .card.medical .icon { filter: hue-rotate(-20deg); }
+        .card.brain3d .icon { }
+        .card.brain3d::before { background: linear-gradient(90deg, #22c55e, var(--accent)); }
+
+        .footer {
+            text-align: center;
+            padding: 40px 24px;
+            font-size: 0.85rem;
+            color: #64748b;
+        }
+        .footer a { color: var(--accent); text-decoration: none; }
+        .footer a:hover { text-decoration: underline; }
+        
+        /* AUTHENTICATION STUB CSS */
+        #auth-overlay {
+            position: fixed; inset: 0; background: #050a14;
+            z-index: 9999; display: flex; align-items: center; justify-content: center;
+            font-family: 'Outfit', sans-serif; transition: opacity 0.5s ease, visibility 0.5s;
+        }
+        #auth-overlay.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+        .auth-container { max-width: 800px; width: 100%; padding: 40px; display: flex; flex-direction: column; align-items: center; }
+        .auth-title { font-size: 2rem; font-weight: 700; color: #f1f5f9; margin-bottom: 40px; text-align: center; }
+        .role-cards { display: flex; gap: 30px; width: 100%; justify-content: center; }
+        .role-card {
+            flex: 1; max-width: 320px; background: #0f172a; border-radius: 16px; padding: 40px 20px;
+            text-align: center; cursor: pointer; border: 2px solid var(--border); transition: all 0.3s ease; display: flex; flex-direction: column; align-items: center;
+        }
+        .role-card:hover { transform: translateY(-5px); border-color: var(--accent); box-shadow: 0 12px 40px rgba(0,212,255,0.2); }
+        .role-card.parent:hover { border-color: var(--success); box-shadow: 0 12px 40px rgba(34,197,94,0.2); }
+        .role-icon { font-size: 3rem; margin-bottom: 20px; }
+        .role-name { font-size: 1.5rem; font-weight: 600; color: #f1f5f9; margin-bottom: 10px; }
+        .role-desc { font-size: 0.9rem; color: #94a3b8; }
+        #auth-form-container {
+            display: none; background: #0f172a; padding: 40px; border-radius: 16px; width: 100%; max-width: 400px; text-align: center; border: 1px solid var(--border);
+        }
+        .auth-input-group { margin-bottom: 20px; text-align: left; }
+        .auth-input-group label { display: block; font-size: 0.85rem; color: #94a3b8; font-weight: 600; margin-bottom: 8px; text-transform: uppercase; }
+        .auth-input-group input {
+            width: 100%; padding: 12px 16px; background: #050a14; border: 1px solid var(--border); border-radius: 8px; font-size: 1rem; color: #f1f5f9; outline: none; transition: border-color 0.2s;
+        }
+        .auth-input-group input:focus { border-color: var(--accent); }
+        .auth-error { color: var(--critical); font-size: 0.85rem; margin-bottom: 20px; display: none; font-weight: 500; }
+        .auth-btn-submit {
+            width: 100%; background: linear-gradient(135deg, #00d4ff, #3b82f6); color: #050a14; border: none; padding: 14px; border-radius: 8px; font-size: 1rem; font-weight: 700; cursor: pointer; transition: filter 0.2s; margin-bottom: 15px;
+        }
+        .auth-btn-submit.parent-theme { background: linear-gradient(135deg, #22c55e, #10b981); }
+        .auth-btn-submit:hover { filter: brightness(1.2); }
+        .auth-btn-back { background: none; border: none; color: #94a3b8; font-size: 0.9rem; cursor: pointer; text-decoration: underline; }
+        .auth-btn-back:hover { color: #f1f5f9; }
+        #btn-logout {
+            position: fixed; bottom: 24px; right: 24px; z-index: 100; background: rgba(15, 23, 42, 0.8); border: 1px solid var(--border); color: #f1f5f9; padding: 8px 16px; border-radius: 20px; font-size: 0.85rem; font-weight: 600; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; gap: 6px;
+        }
+        #btn-logout:hover { border-color: var(--critical); color: var(--critical); }
+    </style>
+</head>
+<body>
+    <!-- AUTHENTICATION STUB -->
+    <div id="auth-overlay">
+        <div class="auth-container" id="auth-screen-1">
+            <h2 class="auth-title">Qui êtes-vous ?</h2>
+            <div class="role-cards">
+                <div class="role-card medecin" onclick="selectRole('medecin')">
+                    <div class="role-icon">👩‍⚕️</div>
+                    <div class="role-name">Je suis médecin</div>
+                    <div class="role-desc">Accès au tableau de bord clinique</div>
+                </div>
+                <div class="role-card parent" onclick="selectRole('parent')">
+                    <div class="role-icon">👨‍👩‍👦</div>
+                    <div class="role-name">Je suis parent</div>
+                    <div class="role-desc">Accès à l'interface simplifiée</div>
+                </div>
+            </div>
+        </div>
+        <div class="auth-container" id="auth-screen-2" style="display: none;">
+            <div id="auth-form-container">
+                <h2 class="auth-title" id="auth-form-title" style="margin-bottom: 24px; font-size: 1.5rem;">Authentification</h2>
+                <div class="auth-input-group">
+                    <label for="auth-name">Nom complet</label>
+                    <input type="text" id="auth-name" placeholder="Votre nom" />
+                </div>
+                <div class="auth-input-group">
+                    <label for="auth-code">Code d'accès</label>
+                    <input type="password" id="auth-code" placeholder="Entrez le code" />
+                </div>
+                <div class="auth-error" id="auth-error-msg">Code d'accès incorrect. Veuillez réessayer.</div>
+                <button class="auth-btn-submit" id="auth-submit-btn" onclick="authenticate()">Se connecter</button>
+                <button class="auth-btn-back" onclick="backToRoles()">← Retour aux rôles</button>
+            </div>
+        </div>
+    </div>
+    
+    <button id="btn-logout" onclick="logout()" style="display: none;">
+        <span>🚪</span> Se déconnecter
+    </button>
+
+    <div class="bg-grid"></div>
+    <header class="hero">
+        <div class="logo">🧠</div>
+        <h1>Détection Intelligente des Crises EEG</h1>
+        <p>Système Multi-Agent pour l'analyse neurologique néonatale et pédiatrique. Cartographie 3D, standard 10-20, monitoring en temps réel.</p>
+        <span class="badge">EEG Néonatal / Pédiatrique</span>
+    </header>
+
+    <main class="main">
+        <div class="cards">
+            <a href="interface_medical.html" class="card medical">
+                <div class="icon">📊</div>
+                <h2>Interface Médicale</h2>
+                <p>Vue 2D du scalp • Carte des zones cérébrales • Tableau des segments avec probabilité, label et urgence • Filtres et statistiques cliniques.</p>
+            </a>
+            <a href="interface_cerveau_neonatal_vr.html" class="card brain3d">
+                <div class="icon">🌐</div>
+                <h2>Cerveau 3D Immersif</h2>
+                <p>Visualisation 3D néonatale • 19 électrodes 10-20 • Clic sphère = tracé EEG « microscope » • Urgence par zone • Mode présentation.</p>
+            </a>
+        </div>
+    </main>
+
+    <footer class="footer">
+        Projet EEG • Système Multi-Agent • Détection des crises neurologiques
+    </footer>
+    <script>
+        let currentSelectedRole = null;
+        
+        function selectRole(role) {
+            currentSelectedRole = role;
+            document.getElementById('auth-screen-1').style.display = 'none';
+            document.getElementById('auth-screen-2').style.display = 'flex';
+            document.getElementById('auth-form-container').style.display = 'block';
+            document.getElementById('auth-error-msg').style.display = 'none';
+            document.getElementById('auth-code').value = '';
+            document.getElementById('auth-name').value = '';
+            
+            const submitBtn = document.getElementById('auth-submit-btn');
+            const title = document.getElementById('auth-form-title');
+            
+            if (role === 'medecin') {
+                submitBtn.className = 'auth-btn-submit';
+                title.innerText = 'Accès Médecin';
+            } else {
+                submitBtn.className = 'auth-btn-submit parent-theme';
+                title.innerText = 'Accès Parent';
+            }
+        }
+        
+        function backToRoles() {
+            currentSelectedRole = null;
+            document.getElementById('auth-screen-2').style.display = 'none';
+            document.getElementById('auth-screen-1').style.display = 'flex';
+        }
+        
+        function authenticate() {
+            const code = document.getElementById('auth-code').value;
+            const errorMsg = document.getElementById('auth-error-msg');
+            
+            let isValid = false;
+            if (currentSelectedRole === 'medecin' && code === 'MED2026') isValid = true;
+            if (currentSelectedRole === 'parent' && code === 'PARENT2026') isValid = true;
+            
+            if (isValid) {
+                sessionStorage.setItem('activeRole', currentSelectedRole);
+                handleRoleRedirect(currentSelectedRole);
+            } else {
+                errorMsg.style.display = 'block';
+            }
+        }
+        
+        function logout() {
+            sessionStorage.removeItem('activeRole');
+            document.getElementById('auth-overlay').classList.remove('hidden');
+            document.getElementById('btn-logout').style.display = 'none';
+            backToRoles();
+        }
+        
+        function handleRoleRedirect(role) {
+            if (role === 'parent') {
+                window.location.href = 'interface_cerveau_neonatal_vr.html';
+            } else {
+                document.getElementById('auth-overlay').classList.add('hidden');
+                document.getElementById('btn-logout').style.display = 'flex';
+            }
+        }
+        
+        window.addEventListener('DOMContentLoaded', () => {
+            const activeRole = sessionStorage.getItem('activeRole');
+            if (activeRole) {
+                handleRoleRedirect(activeRole);
+            } else {
+                document.getElementById('auth-overlay').classList.remove('hidden');
+            }
+        });
+    </script>
+</body>
+</html>

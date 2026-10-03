@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EEG - Interface 3D Immersive | Détection Crises Multi-Agent</title>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700&family=Rajdhani:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Rajdhani', sans-serif;
+            overflow: hidden;
+            background: #050810;
+            color: #fff;
+        }
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+        }
+        #ui-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            z-index: 10;
+            pointer-events: none;
+        }
+        #ui-overlay > * { pointer-events: auto; }
+
+        /* Header */
+        #header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 16px 24px;
+            background: linear-gradient(180deg, rgba(5,8,16,0.95) 0%, rgba(5,8,16,0) 100%);
+        }
+        #header h1 {
+            font-family: 'Orbitron', monospace;
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: #00d4ff;
+            text-shadow: 0 0 20px rgba(0,212,255,0.5);
+        }
+        #header .subtitle {
+            font-size: 0.85rem;
+            color: #8892b0;
+            margin-top: 4px;
+        }
+
+        /* KPIs */
+        #kpis {
+            position: fixed;
+            top: 90px;
+            left: 24px;
+            display: flex;
+            gap: 12px;
+        }
+        .kpi-card {
+            background: rgba(10, 25, 47, 0.85);
+            border: 1px solid rgba(0, 212, 255, 0.2);
+            border-radius: 12px;
+            padding: 14px 20px;
+            min-width: 100px;
+            text-align: center;
+        }
+        .kpi-card.critique { border-color: rgba(255, 23, 68, 0.6); }
+        .kpi-card.moyen { border-color: rgba(255, 152, 0, 0.6); }
+        .kpi-card.normal { border-color: rgba(0, 230, 118, 0.6); }
+        .kpi-value { font-family: 'Orbitron'; font-size: 1.8rem; font-weight: 700; }
+        .kpi-card.critique .kpi-value { color: #ff1744; }
+        .kpi-card.moyen .kpi-value { color: #ff9800; }
+        .kpi-card.normal .kpi-value { color: #00e676; }
+        .kpi-label { font-size: 0.75rem; color: #8892b0; margin-top: 4px; }
+
+        /* Vue switcher */
+        #view-switcher {
+            position: fixed;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 8px;
+            background: rgba(10, 25, 47, 0.9);
+            padding: 8px;
+            border-radius: 16px;
+            border: 1px solid rgba(0, 212, 255, 0.2);
+        }
+        .view-btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 10px;
+            background: transparent;
+            color: #8892b0;
+            font-family: 'Rajdhani';
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .view-btn:hover { color: #00d4ff; background: rgba(0, 212, 255, 0.1); }
+        .view-btn.active { background: linear-gradient(135deg, #00d4ff, #0099cc); color: #050810; }
+
+        /* Panneau agents */
+        #agents-panel {
+            position: fixed;
+            top: 90px;
+            right: 24px;
+            width: 280px;
+            background: rgba(10, 25, 47, 0.9);
+            border: 1px solid rgba(0, 212, 255, 0.2);
+            border-radius: 16px;
+            padding: 20px;
+        }
+        #agents-panel h3 {
+            font-family: 'Orbitron';
+            font-size: 0.9rem;
+            color: #00d4ff;
+            margin-bottom: 16px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid rgba(0, 212, 255, 0.2);
+        }
+        .agent-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .agent-item:last-child { border-bottom: none; }
+        .agent-icon { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 1.2rem; }
+        .agent-icon.collecte { background: rgba(0, 150, 255, 0.3); }
+        .agent-icon.analyse { background: rgba(156, 39, 176, 0.3); }
+        .agent-icon.decision { background: rgba(255, 87, 34, 0.3); }
+        .agent-icon.stockage { background: rgba(0, 200, 83, 0.3); }
+        .agent-icon.compression { background: rgba(255, 193, 7, 0.3); }
+        .agent-name { font-weight: 600; }
+        .agent-desc { font-size: 0.8rem; color: #8892b0; }
+
+        /* Alerte */
+        #alert-banner {
+            position: fixed;
+            bottom: 90px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 14px 32px;
+            border-radius: 12px;
+            font-family: 'Orbitron';
+            font-weight: 600;
+            font-size: 1rem;
+        }
+        #alert-banner.critique { background: rgba(255, 23, 68, 0.9); }
+        #alert-banner.moyen { background: rgba(255, 152, 0, 0.9); }
+        #alert-banner.normal { background: rgba(0, 230, 118, 0.9); color: #050810; }
+
+        /* Instructions */
+        #instructions {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            font-size: 0.8rem;
+            color: #8892b0;
+        }
+
+        /* Légende */
+        #legend {
+            position: fixed;
+            bottom: 24px;
+            left: 24px;
+            display: flex;
+            gap: 16px;
+            font-size: 0.85rem;
+        }
+        .legend-item { display: flex; align-items: center; gap: 8px; }
+        .legend-dot { width: 12px; height: 12px; border-radius: 50%; }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+
+    <div id="ui-overlay">
+        <div id="header">
+            <h1>🧠 Détection Intelligente des Crises EEG</h1>
+            <p class="subtitle">Système Multi-Agent • Interface 3D Immersive</p>
+        </div>
+
+        <div id="kpis">
+            <div class="kpi-card"><div class="kpi-value" id="kpi-total">0</div><div class="kpi-label">Total</div></div>
+            <div class="kpi-card critique"><div class="kpi-value" id="kpi-crit">0</div><div class="kpi-label">Critique</div></div>
+            <div class="kpi-card moyen"><div class="kpi-value" id="kpi-moy">0</div><div class="kpi-label">Moyen</div></div>
+            <div class="kpi-card normal"><div class="kpi-value" id="kpi-norm">0</div><div class="kpi-label">Normal</div></div>
+        </div>
+
+        <div id="agents-panel">
+            <h3>🤖 Pipeline Multi-Agent</h3>
+            <div class="agent-item"><div class="agent-icon collecte">📥</div><div><div class="agent-name">Collecte</div><div class="agent-desc">Récupère segments EEG</div></div></div>
+            <div class="agent-item"><div class="agent-icon analyse">⚙️</div><div><div class="agent-name">Analyse</div><div class="agent-desc">Traite les signaux</div></div></div>
+            <div class="agent-item"><div class="agent-icon decision">⚡</div><div><div class="agent-name">Décision</div><div class="agent-desc">Niveau d'urgence</div></div></div>
+            <div class="agent-item"><div class="agent-icon stockage">💾</div><div><div class="agent-name">Stockage</div><div class="agent-desc">Enregistre JSON</div></div></div>
+            <div class="agent-item"><div class="agent-icon compression">🗜️</div><div><div class="agent-name">Compression</div><div class="agent-desc">Optimise l'espace</div></div></div>
+        </div>
+
+        <div id="alert-banner" class="normal">✅ Activité normale</div>
+
+        <div id="view-switcher">
+            <button class="view-btn active" data-view="brain">Cerveau 3D</button>
+            <button class="view-btn" data-view="pipeline">Pipeline Agents</button>
+            <button class="view-btn" data-view="combined">Vue Complète</button>
+        </div>
+
+        <div id="legend">
+            <div class="legend-item"><span class="legend-dot" style="background:#ff1744"></span> Critique</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#ff9800"></span> Moyen</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#00e676"></span> Normal</div>
+        </div>
+
+        <div id="instructions">🖱️ Clic + glisser : rotation • Molette : zoom</div>
+    </div>
+
+    <script>
+        let scene, camera, renderer, brainMesh, zoneSpheres = [], agentStations = [];
+        let data = [];
+        const ZONE_OFFSETS_3D = [
+            [0.7, 0.3], [0.5, 0.4], [0.2, 0.35], [-0.2, 0.35], [-0.5, 0.4], [-0.7, 0.3],
+            [0.6, 0], [0.3, -0.2], [0, -0.3], [-0.3, -0.2], [-0.6, 0],
+            [0.5, -0.5], [0.2, -0.6], [0, -0.65], [-0.2, -0.6], [-0.5, -0.5]
+        ];
+
+        async function loadData() {
+            try {
+                const res = await fetch('/api/data');
+                data = await res.json();
+            } catch (e) {
+                data = [];
+            }
+            updateUI();
+            return data;
+        }
+
+        function updateUI() {
+            const total = data.length;
+            const crit = data.filter(d => d.urgence === 'CRITIQUE').length;
+            const moy = data.filter(d => d.urgence === 'MOYEN').length;
+            const norm = data.filter(d => d.urgence === 'NORMAL').length;
+            document.getElementById('kpi-total').textContent = total.toLocaleString();
+            document.getElementById('kpi-crit').textContent = crit.toLocaleString();
+            document.getElementById('kpi-moy').textContent = moy.toLocaleString();
+            document.getElementById('kpi-norm').textContent = norm.toLocaleString();
+            const alert = document.getElementById('alert-banner');
+            if (crit > 0) { alert.textContent = '🚨 CRISE DÉTECTÉE'; alert.className = 'critique'; }
+            else if (moy > 0) { alert.textContent = '⚠️ Activité suspecte'; alert.className = 'moyen'; }
+            else { alert.textContent = '✅ Activité normale'; alert.className = 'normal'; }
+        }
+
+        function createBrain() {
+            const geo = new THREE.SphereGeometry(1, 48, 32);
+            const mat = new THREE.MeshPhongMaterial({
+                color: 0x16213e,
+                emissive: 0x0f3460,
+                emissiveIntensity: 0.15,
+                shininess: 30,
+                transparent: true,
+                opacity: 0.92
+            });
+            brainMesh = new THREE.Mesh(geo, mat);
+            brainMesh.scale.set(1.2, 1.2, 1.2);
+            scene.add(brainMesh);
+
+            zoneSpheres.forEach(s => scene.remove(s));
+            zoneSpheres = [];
+            const r = 1.25;
+            for (let i = 0; i < Math.min(data.length, 18); i++) {
+                const d = data[i] || {};
+                const urg = d.urgence || 'NORMAL';
+                const [th, ph] = ZONE_OFFSETS_3D[i % ZONE_OFFSETS_3D.length];
+                const theta = th * Math.PI, phi = ph * Math.PI + Math.PI / 2;
+                const x = r * Math.sin(phi) * Math.cos(theta);
+                const y = r * Math.sin(phi) * Math.sin(theta);
+                const z = r * Math.cos(phi);
+                const color = urg === 'CRITIQUE' ? 0xff1744 : urg === 'MOYEN' ? 0xff9800 : 0x00e676;
+                const size = urg === 'CRITIQUE' ? 0.08 : urg === 'MOYEN' ? 0.06 : 0.05;
+                const sphGeo = new THREE.SphereGeometry(size, 16, 16);
+                const sphMat = new THREE.MeshBasicMaterial({ color });
+                const sph = new THREE.Mesh(sphGeo, sphMat);
+                sph.position.set(x, y, z);
+                scene.add(sph);
+                zoneSpheres.push(sph);
+            }
+        }
+
+        function createAgentStations() {
+            agentStations.forEach(s => { if (s) scene.remove(s); });
+            agentStations = [];
+            const agents = [
+                { name: 'Collecte', pos: [-2.5, 1.5, 0], color: 0x0096ff, icon: '📥' },
+                { name: 'Analyse', pos: [-1.2, 1.2, 1.5], color: 0x9c27b0, icon: '⚙️' },
+                { name: 'Décision', pos: [0, 1, 2], color: 0xff5722, icon: '⚡' },
+                { name: 'Stockage', pos: [1.2, 1.2, 1.5], color: 0x00c853, icon: '💾' },
+                { name: 'Compression', pos: [2.5, 1.5, 0], color: 0xffc107, icon: '🗜️' }
+            ];
+            agents.forEach((a, i) => {
+                const group = new THREE.Group();
+                const boxGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
+                const boxMat = new THREE.MeshPhongMaterial({ color: a.color, emissive: a.color, emissiveIntensity: 0.2 });
+                const box = new THREE.Mesh(boxGeo, boxMat);
+                group.add(box);
+                const ringGeo = new THREE.RingGeometry(0.35, 0.45, 16);
+                const ringMat = new THREE.MeshBasicMaterial({ color: a.color, side: THREE.DoubleSide });
+                const ring = new THREE.Mesh(ringGeo, ringMat);
+                ring.rotation.x = -Math.PI / 2;
+                group.add(ring);
+                group.position.set(...a.pos);
+                scene.add(group);
+                agentStations.push(group);
+            });
+        }
+
+        function createConnections() {
+            const points = [
+                [-2.5, 1.5, 0], [-1.2, 1.2, 1.5], [0, 1, 2], [1.2, 1.2, 1.5], [2.5, 1.5, 0]
+            ];
+            for (let i = 0; i < points.length - 1; i++) {
+                const geo = new THREE.BufferGeometry().setFromPoints([
+                    new THREE.Vector3(...points[i]),
+                    new THREE.Vector3(...points[i + 1])
+                ]);
+                const mat = new THREE.LineBasicMaterial({ color: 0x00d4ff, transparent: true, opacity: 0.6 });
+                const line = new THREE.Line(geo, mat);
+                scene.add(line);
+                agentStations.push(line);
+            }
+        }
+
+        function setView(view) {
+            document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+            document.querySelector(`[data-view="${view}"]`).classList.add('active');
+            if (camera) {
+                if (view === 'brain') {
+                    camera.position.set(0, 0, 4);
+                    camera.lookAt(0, 0, 0);
+                } else if (view === 'pipeline') {
+                    camera.position.set(0, 2, 5);
+                    camera.lookAt(0, 1, 0);
+                } else {
+                    camera.position.set(3, 2, 4);
+                    camera.lookAt(0, 0.5, 0);
+                }
+            }
+        }
+
+        function init() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050810);
+            scene.fog = new THREE.Fog(0x050810, 5, 15);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 0, 4);
+
+            const ambLight = new THREE.AmbientLight(0x334455, 0.6);
+            scene.add(ambLight);
+            const dirLight = new THREE.DirectionalLight(0x00d4ff, 0.8);
+            dirLight.position.set(2, 4, 3);
+            scene.add(dirLight);
+            const pointLight = new THREE.PointLight(0x00d4ff, 0.5, 20);
+            pointLight.position.set(-2, 2, 2);
+            scene.add(pointLight);
+
+            createBrain();
+            createAgentStations();
+            createConnections();
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            const controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+
+            document.querySelectorAll('.view-btn').forEach(btn => {
+                btn.addEventListener('click', () => setView(btn.dataset.view));
+            });
+
+            function animate() {
+                requestAnimationFrame(animate);
+                if (brainMesh) brainMesh.rotation.y += 0.002;
+                controls.update();
+                renderer.render(scene, camera);
+            }
+            animate();
+        }
+
+        loadData().then(() => {
+            init();
+        }).catch(() => { data = []; init(); });
+
+        window.addEventListener('resize', () => {
+            if (camera && renderer) {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            }
+        });
+    </script>
+</body>
+</html>

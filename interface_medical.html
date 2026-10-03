@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EEG Medical - Détection Crises | Monitoring Neurologique</title>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg: #e8f0f5;
+            --card: #ffffff;
+            --primary: #0066cc;
+            --critical: #c62828;
+            --moyen: #ef6c00;
+            --normal: #2e7d32;
+        }
+
+        body {
+            font-family: 'IBM Plex Sans', -apple-system, sans-serif;
+            color: #1a365d;
+            min-height: 100vh;
+            position: relative;
+            overflow-x: hidden;
+        }
+
+        /* Background thème EEG / Néonatal / Santé */
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: -2;
+            background: linear-gradient(160deg, #e0f2f7 0%, #e8f5e9 25%, #f1f8e9 50%, #e3f2fd 75%, #e8eaf6 100%);
+            background-attachment: fixed;
+        }
+
+        body::after {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: -1;
+            opacity: 0.35;
+            background-image:
+                url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 40 L20 35 L40 45 L60 30 L80 40' stroke='%230066cc' stroke-width='0.8' fill='none'/%3E%3Cpath d='M0 50 L20 45 L40 55 L60 40 L80 50' stroke='%230066cc' stroke-width='0.5' fill='none' opacity='0.6'/%3E%3Cpath d='M0 30 L20 40 L40 25 L60 35 L80 30' stroke='%232e7d32' stroke-width='0.5' fill='none' opacity='0.5'/%3E%3Ccircle cx='40' cy='40' r='25' fill='none' stroke='%230066cc' stroke-width='0.4' opacity='0.2'/%3E%3C/svg%3E");
+            background-size: 120px 120px;
+        }
+
+        .header {
+            position: relative;
+            background: linear-gradient(135deg, #004d99 0%, #0066cc 100%);
+            color: white;
+            padding: 20px 32px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .header h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+        }
+
+        .header .sub {
+            font-size: 0.9rem;
+            opacity: 0.9;
+            margin-top: 4px;
+        }
+
+        .main {
+            display: grid;
+            grid-template-columns: 1fr 400px;
+            gap: 24px;
+            padding: 24px;
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+
+        .charts-row {
+            grid-column: 1 / -1;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+        }
+
+        .chart-card {
+            background: var(--card);
+            border-radius: 12px;
+            box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+            padding: 20px 24px;
+        }
+
+        .chart-card h4 {
+            font-size: 0.95rem;
+            color: #2d3748;
+            margin-bottom: 16px;
+            font-weight: 600;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 220px;
+        }
+
+        .card {
+            background: var(--card);
+            border-radius: 12px;
+            box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+            overflow: hidden;
+        }
+
+        .card-title {
+            padding: 16px 20px;
+            border-bottom: 1px solid #e2e8f0;
+            font-weight: 600;
+            font-size: 1rem;
+            color: #2d3748;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-3d-neonatal {
+            margin-left: auto;
+            background: #0066cc;
+            color: white !important;
+            padding: 6px 14px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 0.85rem;
+            position: relative;
+            z-index: 10;
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+
+        .btn-3d-neonatal:hover {
+            filter: brightness(1.08);
+        }
+
+        /* Stats */
+        .stats-row {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            padding: 20px;
+        }
+
+        .stat-box {
+            text-align: center;
+            padding: 20px;
+            border-radius: 10px;
+            border: 1px solid #e2e8f0;
+        }
+
+        .stat-box.total {
+            background: #ebf8ff;
+            border-color: #0066cc33;
+        }
+
+        .stat-box.critique {
+            background: #ffebee;
+            border-color: #c6282833;
+        }
+
+        .stat-box.moyen {
+            background: #fff3e0;
+            border-color: #ef6c0033;
+        }
+
+        .stat-box.normal {
+            background: #e8f5e9;
+            border-color: #2e7d3233;
+        }
+
+        .stat-value {
+            font-size: 2rem;
+            font-weight: 700;
+        }
+
+        .stat-box.total .stat-value {
+            color: var(--primary);
+        }
+
+        .stat-box.critique .stat-value {
+            color: var(--critical);
+        }
+
+        .stat-box.moyen .stat-value {
+            color: var(--moyen);
+        }
+
+        .stat-box.normal .stat-value {
+            color: var(--normal);
+        }
+
+        .stat-label {
+            font-size: 0.8rem;
+            color: #718096;
+            margin-top: 4px;
+        }
+
+        /* Brain map */
+        .brain-section {
+            padding: 24px;
+        }
+
+        .brain-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            margin: 0 auto;
+            aspect-ratio: 1.2;
+        }
+
+        .brain-svg {
+            width: 100%;
+            height: 100%;
+        }
+
+        .brain-base {
+            fill: #d4dfe8;
+            stroke: #8b9cad;
+            stroke-width: 2;
+            stroke-linejoin: round;
+        }
+
+        .brain-zone {
+            cursor: pointer;
+            transition: all 0.25s;
+            filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.15));
+        }
+
+        .brain-zone:hover {
+            filter: brightness(1.15) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.2));
+        }
+
+        .brain-zone.critique {
+            fill: #c62828;
+            stroke: #8b0000;
+            stroke-width: 2;
+        }
+
+        .brain-zone.moyen {
+            fill: #ef6c00;
+            stroke: #e65100;
+            stroke-width: 2;
+        }
+
+        .brain-zone.normal {
+            fill: #2e7d32;
+            stroke: #1b5e20;
+            stroke-width: 2;
+        }
+
+        .electrode-label {
+            font-size: 9px;
+            font-weight: 700;
+            fill: white;
+            text-anchor: middle;
+            pointer-events: none;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 1px rgba(0, 0, 0, 0.8);
+        }
+
+        .brain-zone.normal .electrode-label {
+            fill: #fff;
+        }
+
+        .brain-zone.critique .electrode-label,
+        .brain-zone.moyen .electrode-label {
+            fill: #fff;
+        }
+
+        /* Tooltip */
+        .tooltip {
+            position: fixed;
+            background: #1a365d;
+            color: white;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            pointer-events: none;
+            z-index: 100;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            max-width: 280px;
+        }
+
+        .tooltip-row {
+            margin: 4px 0;
+        }
+
+        .tooltip-row strong {
+            color: #90cdf4;
+        }
+
+        /* Data table */
+        .data-panel {
+            max-height: 500px;
+            overflow-y: auto;
+        }
+
+        .filter-bar {
+            padding: 12px 16px;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .filter-btn {
+            padding: 6px 14px;
+            border: 1px solid #e2e8f0;
+            background: white;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: all 0.2s;
+        }
+
+        .filter-btn:hover {
+            background: #f7fafc;
+        }
+
+        .filter-btn.active {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+
+        .filter-btn.critique.active {
+            background: var(--critical);
+            border-color: var(--critical);
+        }
+
+        .filter-btn.moyen.active {
+            background: var(--moyen);
+            border-color: var(--moyen);
+        }
+
+        .filter-btn.normal.active {
+            background: var(--normal);
+            border-color: var(--normal);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+        }
+
+        th,
+        td {
+            padding: 12px 16px;
+            text-align: left;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        th {
+            background: #f7fafc;
+            font-weight: 600;
+            color: #4a5568;
+        }
+
+        tr:hover {
+            background: #f7fafc;
+        }
+
+        .cell-urgence {
+            font-weight: 600;
+        }
+
+        .cell-urgence.CRITIQUE {
+            color: var(--critical);
+        }
+
+        .cell-urgence.MOYEN {
+            color: var(--moyen);
+        }
+
+        .cell-urgence.NORMAL {
+            color: var(--normal);
+        }
+
+        .cell-prob {
+            font-family: monospace;
+        }
+
+        .cell-label {
+            font-weight: 500;
+        }
+
+        .pagination {
+            padding: 12px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .pagination button {
+            padding: 8px 16px;
+            border: 1px solid #e2e8f0;
+            background: white;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.85rem;
+        }
+
+        .pagination button:hover:not(:disabled) {
+            background: #f7fafc;
+        }
+
+        .pagination button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .data-source {
+            padding: 12px 20px;
+            background: #edf2f7;
+            font-size: 0.8rem;
+            color: #4a5568;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .data-source code {
+            background: #cbd5e0;
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+
+        @media (max-width: 1024px) {
+            .main {
+                grid-template-columns: 1fr;
+            }
+
+            .charts-row {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+    <script src="segments_stockes.js"></script>
+</head>
+
+<body>
+    <header class="header">
+        <h1>🧠 Monitoring EEG – Détection Intelligente des Crises</h1>
+        <p class="sub">Système Multi-Agent • Analyse neurologique en temps réel • Données segments stockés</p>
+        <a href="index.html"
+            style="position:absolute;top:20px;right:20px;color:rgba(255,255,255,0.9);text-decoration:none;font-size:0.9rem;">←
+            Dashboard</a>
+    </header>
+
+    <div class="main">
+        <div>
+            <div class="card">
+                <div class="card-title">📊 Indicateurs cliniques</div>
+                <div class="stats-row" id="stats"></div>
+            </div>
+
+            <div class="charts-row">
+                <div class="chart-card">
+                    <h4>📈 Répartition des segments par urgence</h4>
+                    <div class="chart-container"><canvas id="chart-urgence"></canvas></div>
+                </div>
+                <div class="chart-card">
+                    <h4>📊 Distribution des probabilités</h4>
+                    <div class="chart-container"><canvas id="chart-distrib"></canvas></div>
+                </div>
+                <div class="chart-card" style="grid-column: 1 / -1;">
+                    <h4>📉 Évolution des probabilités (premiers 500 segments)</h4>
+                    <div class="chart-container" style="height: 200px;"><canvas id="chart-evolution"></canvas></div>
+                </div>
+            </div>
+
+            <div class="card" style="margin-top: 24px;">
+                <div class="card-title">🧠 Cerveau humain – Zones cérébrales par urgence
+                    <a href="interface_cerveau_neonatal_vr.html" class="btn-3d-neonatal" id="btn-3d-neonatal">3D
+                        réaliste →</a>
+                </div>
+                <div class="brain-section">
+                    <div class="brain-container">
+                        <svg class="brain-svg" viewBox="0 0 400 380" id="brain-svg"></svg>
+                    </div>
+                    <div style="display:flex;gap:24px;justify-content:center;margin-top:16px;font-size:0.9rem;">
+                        <span style="display:flex;align-items:center;gap:8px;"><span
+                                style="width:14px;height:14px;border-radius:50%;background:#c62828;display:inline-block;"></span>
+                            Critique</span>
+                        <span style="display:flex;align-items:center;gap:8px;"><span
+                                style="width:14px;height:14px;border-radius:50%;background:#ef6c00;display:inline-block;"></span>
+                            Moyen</span>
+                        <span style="display:flex;align-items:center;gap:8px;"><span
+                                style="width:14px;height:14px;border-radius:50%;background:#2e7d32;display:inline-block;"></span>
+                            Normal</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">📋 Segments EEG – Probabilité, Label, Urgence</div>
+            <div class="filter-bar">
+                <button class="filter-btn active" data-filter="all">Tous</button>
+                <button class="filter-btn critique" data-filter="CRITIQUE">Critique</button>
+                <button class="filter-btn moyen" data-filter="MOYEN">Moyen</button>
+                <button class="filter-btn normal" data-filter="NORMAL">Normal</button>
+            </div>
+            <div class="data-panel">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Probabilité</th>
+                            <th>Label</th>
+                            <th>Urgence</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-body"></tbody>
+                </table>
+            </div>
+            <div class="pagination">
+                <button id="prev-btn">← Précédent</button>
+                <span id="page-info">Page 1</span>
+                <button id="next-btn">Suivant →</button>
+            </div>
+            <div class="data-source">
+                Source : <code>segments_stockes.json</code>
+            </div>
+        </div>
+    </div>
+
+    <div class="tooltip" id="tooltip" style="display:none;"></div>
+
+    <script>
+        let data = [];
+        let filteredData = [];
+        let currentFilter = 'all';
+        let page = 0;
+        const PAGE_SIZE = 30;
+
+        const ELECTRODES_10_20 = [
+            { id: 'Fp1', x: 140, y: 80 },
+            { id: 'Fp2', x: 260, y: 80 },
+            { id: 'F7', x: 80, y: 140 },
+            { id: 'F3', x: 160, y: 120 },
+            { id: 'Fz', x: 200, y: 100 },
+            { id: 'F4', x: 240, y: 120 },
+            { id: 'F8', x: 320, y: 140 },
+            { id: 'T7', x: 60, y: 190 },
+            { id: 'C3', x: 150, y: 180 },
+            { id: 'Cz', x: 200, y: 170 },
+            { id: 'C4', x: 250, y: 180 },
+            { id: 'T8', x: 340, y: 190 },
+            { id: 'P7', x: 80, y: 240 },
+            { id: 'P3', x: 160, y: 240 },
+            { id: 'Pz', x: 200, y: 250 },
+            { id: 'P4', x: 240, y: 240 },
+            { id: 'P8', x: 320, y: 240 },
+            { id: 'O1', x: 140, y: 300 },
+            { id: 'O2', x: 260, y: 300 }
+        ];
+
+        async function loadData() {
+            if (typeof window.segmentsData !== 'undefined') {
+                data = window.segmentsData;
+            } else {
+                try {
+                    const res = await fetch('./segments_stockes.json');
+                    data = await res.json();
+                } catch (e2) {
+                    data = [];
+                }
+            }
+            if (!Array.isArray(data)) data = [];
+            filteredData = [...data];
+            updateStats();
+            renderBrain();
+            renderCharts();
+            applyFilter();
+        }
+
+        let chartUrgence, chartDistrib, chartEvolution;
+        function renderCharts() {
+            const probKey = data[0] && 'probability' in data[0] ? 'probability' : 'probabilite';
+            const probs = data.map(d => (d[probKey] ?? d.probability ?? 0));
+            const critique = data.filter(d => (d.urgence || d.Urgence) === 'CRITIQUE').length;
+            const moyen = data.filter(d => (d.urgence || d.Urgence) === 'MOYEN').length;
+            const normal = data.filter(d => (d.urgence || d.Urgence) === 'NORMAL').length;
+
+            if (chartUrgence) chartUrgence.destroy();
+            chartUrgence = new Chart(document.getElementById('chart-urgence'), {
+                type: 'bar',
+                data: {
+                    labels: ['NORMAL', 'MOYEN', 'CRITIQUE'],
+                    datasets: [{
+                        label: 'Segments',
+                        data: [normal, moyen, critique],
+                        backgroundColor: ['#2e7d32', '#ef6c00', '#c62828'],
+                        borderColor: ['#1b5e20', '#e65100', '#8b0000'],
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { beginAtZero: true, grid: { color: 'rgba(0,0,0,0.06)' } },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+
+            const bins = 10;
+            const hist = new Array(bins).fill(0);
+            probs.forEach(p => {
+                const i = Math.min(Math.floor(p * bins), bins - 1);
+                hist[i]++;
+            });
+            if (chartDistrib) chartDistrib.destroy();
+            chartDistrib = new Chart(document.getElementById('chart-distrib'), {
+                type: 'doughnut',
+                data: {
+                    labels: hist.map((_, i) => ((i / bins) * 100).toFixed(0) + '-' + (((i + 1) / bins) * 100).toFixed(0) + '%'),
+                    datasets: [{
+                        data: hist,
+                        backgroundColor: ['#1b5e20', '#2e7d32', '#43a047', '#66bb6a', '#81c784', '#a5d6a7', '#c8e6c9', '#ef9a9a', '#e57373', '#c62828'],
+                        borderWidth: 1,
+                        borderColor: '#fff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 10 } } } }
+                }
+            });
+
+            const sampleSize = Math.min(500, data.length);
+            const sampleProbs = [];
+            const sampleColors = [];
+            for (let i = 0; i < sampleSize; i++) {
+                const d = data[i];
+                sampleProbs.push((d[probKey] ?? d.probability ?? 0) * 100);
+                const urg = d?.urgence ?? d?.Urgence ?? 'NORMAL';
+                sampleColors.push(urg === 'CRITIQUE' ? '#c62828' : urg === 'MOYEN' ? '#ef6c00' : '#2e7d32');
+            }
+            if (chartEvolution) chartEvolution.destroy();
+            chartEvolution = new Chart(document.getElementById('chart-evolution'), {
+                type: 'line',
+                data: {
+                    labels: Array.from({ length: sampleSize }, (_, i) => i + 1),
+                    datasets: [{
+                        label: 'Probabilité (%)',
+                        data: sampleProbs,
+                        borderColor: '#0066cc',
+                        backgroundColor: 'rgba(0,102,204,0.1)',
+                        fill: true,
+                        pointRadius: 0,
+                        pointHoverRadius: 4,
+                        borderWidth: 1.5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { min: 0, max: 100, grid: { color: 'rgba(0,0,0,0.06)' } },
+                        x: { display: true, grid: { display: false }, ticks: { maxTicksLimit: 10 } }
+                    }
+                }
+            });
+        }
+
+        function updateStats() {
+            const total = data.length;
+            const critique = data.filter(d => (d.urgence || d.Urgence) === 'CRITIQUE').length;
+            const moyen = data.filter(d => (d.urgence || d.Urgence) === 'MOYEN').length;
+            const normal = data.filter(d => (d.urgence || d.Urgence) === 'NORMAL').length;
+            document.getElementById('stats').innerHTML = `
+                <div class="stat-box total"><div class="stat-value">${total.toLocaleString()}</div><div class="stat-label">Total segments</div></div>
+                <div class="stat-box critique"><div class="stat-value">${critique.toLocaleString()}</div><div class="stat-label">Critique</div></div>
+                <div class="stat-box moyen"><div class="stat-value">${moyen.toLocaleString()}</div><div class="stat-label">Moyen</div></div>
+                <div class="stat-box normal"><div class="stat-value">${normal.toLocaleString()}</div><div class="stat-label">Normal</div></div>
+            `;
+        }
+
+        function getSegment(i) {
+            const d = data[i] || {};
+            return {
+                prob: d.probability ?? d.probabilite ?? 0,
+                label: d.label ?? '-',
+                urgence: d.urgence ?? d.Urgence ?? 'NORMAL'
+            };
+        }
+
+        function getZoneData(posIndex) {
+            const counts = { CRITIQUE: 0, MOYEN: 0, NORMAL: 0 };
+            let repIndex = posIndex;
+            let total = 0;
+            for (let i = posIndex; i < data.length; i += 19) {
+                total++;
+                const d = data[i];
+                const urg = d?.urgence ?? d?.Urgence ?? 'NORMAL';
+                counts[urg] = (counts[urg] || 0) + 1;
+                if (repIndex === posIndex && urg !== 'NORMAL') repIndex = i;
+                if (total >= 500) break;
+            }
+            const pCrit = total > 0 ? counts.CRITIQUE / total : 0;
+            const pMoy = total > 0 ? counts.MOYEN / total : 0;
+            let dominant = 'NORMAL';
+            if (pCrit >= 0.08) dominant = 'CRITIQUE';
+            else if (pMoy >= 0.12 || (counts.MOYEN >= counts.NORMAL && counts.MOYEN > counts.CRITIQUE)) dominant = 'MOYEN';
+            else if (counts.CRITIQUE > counts.NORMAL && counts.CRITIQUE > counts.MOYEN) dominant = 'CRITIQUE';
+            else if (counts.MOYEN >= counts.NORMAL) dominant = 'MOYEN';
+            for (let i = posIndex; i < data.length; i += 19) {
+                if ((data[i]?.urgence ?? data[i]?.Urgence) === dominant) { repIndex = i; break; }
+            }
+            return { urgence: dominant, index: repIndex };
+        }
+
+        function renderBrain() {
+            const svg = document.getElementById('brain-svg');
+            const vb = '0 0 400 380';
+            const brainPath = 'M 200 30 C 290 30 360 85 365 175 C 368 255 330 320 200 358 C 70 320 32 255 35 175 C 40 85 110 30 200 30 Z';
+            const zones = ELECTRODES_10_20.map((el, i) => {
+                const zone = getZoneData(i);
+                const urg = (zone.urgence || 'NORMAL').toLowerCase();
+                const r = 18;
+                return `
+                    <g class="brain-zone ${urg}" data-index="${zone.index}">
+                        <circle cx="${el.x}" cy="${el.y}" r="${r}" />
+                        <text class="electrode-label" x="${el.x}" y="${el.y + 5}">${el.id}</text>
+                    </g>
+                `;
+            }).join('');
+            svg.setAttribute('viewBox', vb);
+            svg.innerHTML = `
+                <path class="brain-base" d="${brainPath}" />
+                ${zones}
+            `;
+
+            svg.querySelectorAll('.brain-zone').forEach(el => {
+                el.addEventListener('mouseenter', (e) => showTooltip(e, el.dataset.index));
+                el.addEventListener('mousemove', (e) => moveTooltip(e));
+                el.addEventListener('mouseleave', hideTooltip);
+            });
+        }
+
+        function showTooltip(e, idx) {
+            const i = parseInt(idx);
+            const d = data[i];
+            if (!d) return;
+            const prob = (d.probability ?? d.probabilite ?? 0) * 100;
+            const label = d.label === 0 ? 'Normal' : d.label === 1 ? 'Crise' : d.label;
+            document.getElementById('tooltip').innerHTML = `
+                <div class="tooltip-row"><strong>Segment #${i + 1}</strong></div>
+                <div class="tooltip-row">Probabilité : <strong>${prob.toFixed(2)}%</strong></div>
+                <div class="tooltip-row">Label : <strong>${label}</strong></div>
+                <div class="tooltip-row">Urgence : <strong>${d.urgence ?? d.Urgence ?? 'NORMAL'}</strong></div>
+            `;
+            document.getElementById('tooltip').style.display = 'block';
+        }
+        function moveTooltip(e) {
+            const t = document.getElementById('tooltip');
+            t.style.left = (e.clientX + 15) + 'px';
+            t.style.top = (e.clientY + 15) + 'px';
+        }
+        function hideTooltip() {
+            document.getElementById('tooltip').style.display = 'none';
+        }
+
+        function applyFilter() {
+            filteredData = currentFilter === 'all' ? [...data] : data.filter(d => (d.urgence || d.Urgence) === currentFilter);
+            page = 0;
+            renderTable();
+            document.querySelectorAll('.filter-btn').forEach(b => {
+                b.classList.toggle('active', b.dataset.filter === currentFilter);
+            });
+        }
+
+        function renderTable() {
+            const start = page * PAGE_SIZE;
+            const slice = filteredData.slice(start, start + PAGE_SIZE);
+            const tbody = document.getElementById('table-body');
+            const probKey = data[0] && 'probability' in data[0] ? 'probability' : 'probabilite';
+            tbody.innerHTML = slice.map((d, i) => {
+                const idx = start + i + 1;
+                const prob = ((d[probKey] ?? d.probability ?? 0) * 100).toFixed(2);
+                const label = d.label === 0 ? 'Normal' : d.label === 1 ? 'Crise' : d.label;
+                const urg = d.urgence ?? d.Urgence ?? 'NORMAL';
+                return `<tr>
+                    <td>${idx}</td>
+                    <td class="cell-prob">${prob}%</td>
+                    <td class="cell-label">${label}</td>
+                    <td class="cell-urgence ${urg}">${urg}</td>
+                </tr>`;
+            }).join('') || '<tr><td colspan="4" style="text-align:center;padding:40px;">Aucun segment</td></tr>';
+
+            document.getElementById('page-info').textContent = `Page ${page + 1} / ${Math.max(1, Math.ceil(filteredData.length / PAGE_SIZE))}`;
+            document.getElementById('prev-btn').disabled = page === 0;
+            document.getElementById('next-btn').disabled = start + PAGE_SIZE >= filteredData.length;
+        }
+
+        document.querySelectorAll('.filter-btn').forEach(b => {
+            b.addEventListener('click', () => { currentFilter = b.dataset.filter; applyFilter(); });
+        });
+        document.getElementById('prev-btn').addEventListener('click', () => { if (page > 0) { page--; renderTable(); } });
+        document.getElementById('next-btn').addEventListener('click', () => { if ((page + 1) * PAGE_SIZE < filteredData.length) { page++; renderTable(); } });
+
+        loadData();
+    </script>
+</body>
+
+</html>

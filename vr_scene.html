@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EEG Live — SMA & Réalité Virtuelle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    /* ===== Mode Médecin (clinique, sombre) ===== */
+    --md-bg: #0a0e14;
+    --md-panel: #10151d;
+    --md-border: #1e2733;
+    --md-text: #dfe6ee;
+    --md-text-dim: #6b7684;
+    --md-cyan: #00d4ff;
+    --md-critique: #ff3b4e;
+    --md-moyen: #ff9d2e;
+    --md-normal: #2ee6a6;
+
+    /* ===== Mode Parent (chaleureux, apaisant) ===== */
+    --pa-bg-1: #fbf7f1;
+    --pa-bg-2: #ede7f6;
+    --pa-ink: #3a3552;
+    --pa-ink-soft: #8d84a8;
+    --pa-sage: #7fa98d;
+    --pa-sage-bg: #e7f0e9;
+    --pa-amber: #e3a055;
+    --pa-amber-bg: #faeddc;
+    --pa-coral: #d97a6e;
+    --pa-coral-bg: #f8e4e0;
+    --pa-line: #e2dcef;
+  }
+
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  body{
+    font-family:'Inter', sans-serif;
+    overflow:hidden;
+    height:100vh;
+    width:100vw;
+  }
+
+  /* ============================================
+     TOGGLE — commun aux deux modes
+     ============================================ */
+  #mode-switch{
+    position:fixed;
+    top:20px; left:50%;
+    transform:translateX(-50%);
+    z-index:1000;
+    display:flex;
+    background:rgba(20,20,20,0.55);
+    backdrop-filter:blur(12px);
+    border-radius:999px;
+    padding:4px;
+    gap:2px;
+    border:1px solid rgba(255,255,255,0.12);
+  }
+  #mode-switch button{
+    border:none;
+    background:transparent;
+    color:rgba(255,255,255,0.55);
+    font-family:'Inter',sans-serif;
+    font-size:13px;
+    font-weight:600;
+    letter-spacing:0.02em;
+    padding:9px 18px;
+    border-radius:999px;
+    cursor:pointer;
+    transition:all .35s cubic-bezier(.4,0,.2,1);
+  }
+  #mode-switch button.active{
+    background:#fff;
+    color:#161616;
+  }
+  body.parent-mode #mode-switch{
+    background:rgba(58,53,82,0.08);
+    border-color:rgba(58,53,82,0.14);
+  }
+  body.parent-mode #mode-switch button{ color:var(--pa-ink-soft); }
+  body.parent-mode #mode-switch button.active{ background:var(--pa-ink); color:#fff; }
+
+  /* ============================================
+     CONNEXION — pastille commune (repositionnée par mode)
+     ============================================ */
+  #conn{
+    position:fixed;
+    top:22px; right:24px;
+    z-index:999;
+    display:flex; align-items:center; gap:8px;
+    font-size:12px; font-weight:600;
+    letter-spacing:.03em;
+    color:var(--md-text-dim);
+  }
+  #conn .dot{ width:8px; height:8px; border-radius:50%; background:#555; transition:background .3s; }
+  #conn.on .dot{ background:var(--md-normal); box-shadow:0 0 8px var(--md-normal); }
+  #conn.on{ color:var(--md-normal); }
+  body.parent-mode #conn{ color:var(--pa-ink-soft); }
+  body.parent-mode #conn.on{ color:var(--pa-sage); }
+  body.parent-mode #conn.on .dot{ background:var(--pa-sage); box-shadow:0 0 8px var(--pa-sage); }
+
+  /* ============================================
+     VUE — MODE MÉDECIN
+     ============================================ */
+  #view-medecin{
+    display:flex;
+    height:100vh; width:100vw;
+    background:
+      radial-gradient(ellipse 60% 50% at 30% 20%, rgba(0,150,200,0.06), transparent),
+      var(--md-bg);
+    color:var(--md-text);
+  }
+
+  .md-main{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; position:relative; }
+  .md-main::before{
+    content:"EEG · MULTI-AGENT SYSTEM";
+    position:absolute; top:80px; left:50%; transform:translateX(-50%);
+    font-family:'JetBrains Mono', monospace;
+    font-size:11px; letter-spacing:0.25em; color:var(--md-text-dim);
+  }
+
+  #brain{
+    width:280px; height:280px;
+    border-radius:50%;
+    background: radial-gradient(circle at 40% 35%, #1a3a4a, #0a1620);
+    border:1px solid var(--md-border);
+    box-shadow: 0 0 40px rgba(0,180,255,0.12);
+    transition: all .6s ease;
+    position:relative;
+  }
+  #brain.critique{ background:radial-gradient(circle at 40% 35%, #5c1620, #1a0808); border-color:var(--md-critique); box-shadow:0 0 70px rgba(255,59,78,.55); animation:pulseFast 0.9s infinite; }
+  #brain.moyen{ background:radial-gradient(circle at 40% 35%, #5c3a12, #1a1206); border-color:var(--md-moyen); box-shadow:0 0 55px rgba(255,157,46,.4); animation:pulseSlow 1.6s infinite; }
+  #brain.normal{ background:radial-gradient(circle at 40% 35%, #103a2c, #061810); border-color:var(--md-normal); box-shadow:0 0 30px rgba(46,230,166,.3); }
+
+  @keyframes pulseFast{ 0%,100%{transform:scale(1);} 50%{transform:scale(1.05);} }
+  @keyframes pulseSlow{ 0%,100%{transform:scale(1);} 50%{transform:scale(1.025);} }
+
+  .md-status{ margin-top:34px; text-align:center; }
+  .md-status .label{ font-family:'JetBrains Mono',monospace; font-size:12px; letter-spacing:.2em; color:var(--md-text-dim); }
+  .md-status .value{ font-size:38px; font-weight:700; margin-top:4px; letter-spacing:-0.02em; }
+  .md-status .value.critique{ color:var(--md-critique); }
+  .md-status .value.moyen{ color:var(--md-moyen); }
+  .md-status .value.normal{ color:var(--md-normal); }
+  .md-status .pct{ font-family:'JetBrains Mono',monospace; font-size:16px; color:var(--md-text-dim); margin-top:6px; }
+
+  .md-sidebar{
+    width:280px; border-left:1px solid var(--md-border);
+    padding:90px 22px 24px; display:flex; flex-direction:column; gap:26px;
+    background:rgba(255,255,255,0.015);
+  }
+  .md-sidebar h3{ font-size:11px; text-transform:uppercase; letter-spacing:.15em; color:var(--md-text-dim); margin-bottom:12px; }
+  .counters{ display:flex; flex-direction:column; gap:8px; }
+  .counter-row{ display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border-radius:8px; border:1px solid var(--md-border); }
+  .counter-row .lbl{ display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; }
+  .counter-row .dot{ width:7px; height:7px; border-radius:50%; }
+  .counter-row.critique .dot{ background:var(--md-critique); }
+  .counter-row.moyen .dot{ background:var(--md-moyen); }
+  .counter-row.normal .dot{ background:var(--md-normal); }
+  .counter-row .num{ font-family:'JetBrains Mono',monospace; font-size:16px; font-weight:600; }
+
+  .sysinfo{ font-size:12px; line-height:1.7; color:var(--md-text-dim); font-family:'JetBrains Mono',monospace; }
+  .sysinfo b{ color:var(--md-text); font-weight:500; }
+
+  .md-log{
+    width:320px; border-left:1px solid var(--md-border);
+    display:flex; flex-direction:column;
+    background:rgba(255,255,255,0.015);
+  }
+  .md-log-head{ padding:22px; border-bottom:1px solid var(--md-border); font-size:11px; text-transform:uppercase; letter-spacing:.15em; color:var(--md-text-dim); }
+  .md-log-body{ flex:1; overflow-y:auto; padding:14px 18px; font-family:'JetBrains Mono',monospace; font-size:11.5px; line-height:1.6; }
+  .md-log-body::-webkit-scrollbar{ width:4px; }
+  .md-log-body::-webkit-scrollbar-thumb{ background:var(--md-border); border-radius:2px; }
+  .log-entry{ padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.04); color:var(--md-text-dim); }
+  .log-entry .ts{ color:var(--md-cyan); }
+  .log-entry.critique{ color:#ff8994; }
+  .log-entry.moyen{ color:#ffc48a; }
+  .log-entry.normal{ color:#8ff0cf; }
+
+  /* ============================================
+     VUE — MODE PARENT
+     ============================================ */
+  #view-parent{
+    display:none;
+    height:100vh; width:100vw;
+    background: linear-gradient(160deg, var(--pa-bg-1) 0%, var(--pa-bg-2) 100%);
+    color:var(--pa-ink);
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    position:relative;
+  }
+
+  .pa-eyebrow{
+    position:absolute; top:90px; left:50%; transform:translateX(-50%);
+    font-size:13px; font-weight:600; letter-spacing:0.04em;
+    color:var(--pa-ink-soft);
+  }
+
+  /* Cercle qui respire — élément signature */
+  .breathe-wrap{ position:relative; width:220px; height:220px; display:flex; align-items:center; justify-content:center; }
+  .breathe-ring{
+    position:absolute; inset:0; border-radius:50%;
+    background:var(--pa-sage-bg);
+    animation: breathe 4.2s ease-in-out infinite;
+    transition: background 1s ease;
+  }
+  .breathe-ring.moyen{ background:var(--pa-amber-bg); animation-duration:3s; }
+  .breathe-ring.critique{ background:var(--pa-coral-bg); animation-duration:1.8s; }
+
+  @keyframes breathe{
+    0%,100%{ transform:scale(0.92); opacity:0.75; }
+    50%{ transform:scale(1.06); opacity:1; }
+  }
+
+  .breathe-core{
+    width:150px; height:150px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    background:#fff;
+    box-shadow: 0 8px 30px rgba(58,53,82,0.08);
+    z-index:2;
+    transition:box-shadow .6s ease;
+  }
+  .breathe-icon{ font-size:52px; line-height:1; }
+
+  .pa-status{ margin-top:38px; text-align:center; max-width:420px; }
+  .pa-status .headline{
+    font-family:'Fraunces', serif;
+    font-weight:500;
+    font-size:30px;
+    letter-spacing:-0.01em;
+  }
+  .pa-status .headline.normal{ color:var(--pa-sage); }
+  .pa-status .headline.moyen{ color:var(--pa-amber); }
+  .pa-status .headline.critique{ color:var(--pa-coral); }
+
+  .pa-status .sub{
+    margin-top:10px;
+    font-size:15px;
+    color:var(--pa-ink-soft);
+    line-height:1.6;
+  }
+
+  .pa-action{
+    display:none;
+    margin-top:20px;
+    padding:11px 24px;
+    background:var(--pa-coral);
+    color:#fff;
+    border-radius:999px;
+    font-size:13px;
+    font-weight:600;
+  }
+  .pa-action.show{ display:inline-block; }
+
+  /* Résumé du jour — trois pilules discrètes */
+  .pa-summary{
+    position:absolute; bottom:56px; left:50%; transform:translateX(-50%);
+    display:flex; gap:14px;
+  }
+  .pa-pill{
+    display:flex; align-items:center; gap:8px;
+    background:rgba(255,255,255,0.65);
+    border:1px solid var(--pa-line);
+    padding:10px 18px;
+    border-radius:999px;
+    font-size:13px;
+    font-weight:500;
+    color:var(--pa-ink-soft);
+  }
+  .pa-pill b{ color:var(--pa-ink); font-weight:700; }
+  .pa-pill .sw{ width:8px; height:8px; border-radius:50%; }
+  .pa-pill.sw-sage .sw{ background:var(--pa-sage); }
+  .pa-pill.sw-amber .sw{ background:var(--pa-amber); }
+  .pa-pill.sw-coral .sw{ background:var(--pa-coral); }
+
+  .pa-footer-note{
+    position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
+    font-size:11.5px; color:var(--pa-ink-soft); opacity:0.7;
+  }
+
+</style>
+</head>
+<body>
+
+<!-- ============ TOGGLE COMMUN ============ -->
+<div id="mode-switch">
+  <button id="btn-medecin" class="active">Mode Médecin</button>
+  <button id="btn-parent">Mode Parent</button>
+</div>
+<div id="conn"><span class="dot"></span><span id="conn-label">Connexion…</span></div>
+
+<!-- ============ VUE MÉDECIN ============ -->
+<div id="view-medecin">
+  <div class="md-main">
+    <div id="brain" class="normal"></div>
+    <div class="md-status">
+      <div class="label">STATUT SYSTÈME</div>
+      <div class="value normal" id="md-urgence">NORMAL</div>
+      <div class="pct" id="md-prob">probabilité — 0.0%</div>
+    </div>
+  </div>
+
+  <div class="md-sidebar">
+    <div>
+      <h3>Compteurs globaux</h3>
+      <div class="counters">
+        <div class="counter-row critique"><span class="lbl"><span class="dot"></span>Critique</span><span class="num" id="cnt-critique">0</span></div>
+        <div class="counter-row moyen"><span class="lbl"><span class="dot"></span>Moyen</span><span class="num" id="cnt-moyen">0</span></div>
+        <div class="counter-row normal"><span class="lbl"><span class="dot"></span>Normal</span><span class="num" id="cnt-normal">0</span></div>
+      </div>
+    </div>
+    <div>
+      <h3>Informations système</h3>
+      <div class="sysinfo">
+        <div><b>WebSocket</b> ws://localhost:8887</div>
+        <div><b>Conteneur JADE</b> localhost:1200</div>
+        <div><b>Modèle</b> CNN + LSTM Hybride</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="md-log">
+    <div class="md-log-head">Flux de messages ACL</div>
+    <div class="md-log-body" id="log-body"></div>
+  </div>
+</div>
+
+<!-- ============ VUE PARENT ============ -->
+<div id="view-parent">
+  <div class="pa-eyebrow">Surveillance de votre enfant</div>
+
+  <div class="breathe-wrap">
+    <div class="breathe-ring normal" id="pa-ring"></div>
+    <div class="breathe-core">
+      <div class="breathe-icon" id="pa-icon">🌙</div>
+    </div>
+  </div>
+
+  <div class="pa-status">
+    <div class="headline normal" id="pa-headline">Tout va bien</div>
+    <div class="sub" id="pa-sub">Votre enfant est calme. La surveillance continue en arrière-plan.</div>
+    <div class="pa-action" id="pa-action">Le médecin a été informé</div>
+  </div>
+
+  <div class="pa-summary">
+    <div class="pa-pill sw-sage"><span class="sw"></span>Calme <b id="pa-count-normal">0</b></div>
+    <div class="pa-pill sw-amber"><span class="sw"></span>À surveiller <b id="pa-count-moyen">0</b></div>
+    <div class="pa-pill sw-coral"><span class="sw"></span>Alertes <b id="pa-count-critique">0</b></div>
+  </div>
+
+  <div class="pa-footer-note">Résumé mis à jour en continu</div>
+</div>
+
+<script>
+  // ============================================
+  // TOGGLE MODE
+  // ============================================
+  const btnMedecin = document.getElementById('btn-medecin');
+  const btnParent  = document.getElementById('btn-parent');
+  const viewMedecin = document.getElementById('view-medecin');
+  const viewParent  = document.getElementById('view-parent');
+
+  function setMode(mode){
+    if(mode === 'parent'){
+      viewMedecin.style.display = 'none';
+      viewParent.style.display  = 'flex';
+      document.body.classList.add('parent-mode');
+      btnParent.classList.add('active');
+      btnMedecin.classList.remove('active');
+    } else {
+      viewParent.style.display  = 'none';
+      viewMedecin.style.display = 'flex';
+      document.body.classList.remove('parent-mode');
+      btnMedecin.classList.add('active');
+      btnParent.classList.remove('active');
+    }
+  }
+  btnMedecin.onclick = () => setMode('medecin');
+  btnParent.onclick  = () => setMode('parent');
+
+  // ============================================
+  // CONNEXION WEBSOCKET → AgentVR (JADE, port 8887)
+  // ============================================
+  const connEl = document.getElementById('conn');
+  const connLabel = document.getElementById('conn-label');
+
+  let critiqueCount = 0, moyenCount = 0, normalCount = 0;
+
+  function connect(){
+    const ws = new WebSocket('ws://localhost:8887');
+
+    ws.onopen = () => {
+      connEl.classList.add('on');
+      connLabel.textContent = 'Connecté';
+    };
+
+    ws.onmessage = (event) => {
+      try{
+        const data = JSON.parse(event.data);
+        updateAll(data);
+      }catch(e){ console.error('parse error', e); }
+    };
+
+    ws.onclose = () => {
+      connEl.classList.remove('on');
+      connLabel.textContent = 'Reconnexion…';
+      setTimeout(connect, 3000);
+    };
+
+    ws.onerror = () => { connLabel.textContent = 'Erreur de connexion'; };
+  }
+
+  // ============================================
+  // MISE À JOUR DES DEUX VUES
+  // ============================================
+  function updateAll(data){
+    const urgence     = (data.urgence || 'NORMAL').toUpperCase();
+    const probability = data.probability || 0;
+    const uKey = urgence.toLowerCase(); // critique | moyen | normal
+
+    if(data.critiqueCount !== undefined) critiqueCount = data.critiqueCount;
+    if(data.moyenCount    !== undefined) moyenCount    = data.moyenCount;
+    if(data.normalCount   !== undefined) normalCount   = data.normalCount;
+
+    updateMedecin(uKey, urgence, probability);
+    updateParent(uKey);
+    logEntry(uKey, urgence, probability);
+  }
+
+  // ---------- Mode Médecin ----------
+  function updateMedecin(uKey, urgence, probability){
+    const brain = document.getElementById('brain');
+    brain.className = uKey;
+
+    const val = document.getElementById('md-urgence');
+    val.textContent = urgence;
+    val.className = 'value ' + uKey;
+
+    document.getElementById('md-prob').textContent =
+      'probabilité — ' + (probability*100).toFixed(1) + '%';
+
+    document.getElementById('cnt-critique').textContent = critiqueCount;
+    document.getElementById('cnt-moyen').textContent    = moyenCount;
+    document.getElementById('cnt-normal').textContent   = normalCount;
+  }
+
+  // ---------- Mode Parent ----------
+  const messages = {
+    normal:   { headline:'Tout va bien',            sub:'Votre enfant est calme. La surveillance continue en arrière-plan.', icon:'🌙', action:false },
+    moyen:    { headline:'Petite activité détectée', sub:'Rien d\'inquiétant pour le moment — nous restons attentifs.',       icon:'🌤️', action:false },
+    critique: { headline:'Une alerte a été détectée',sub:'Restez calme. Le personnel médical a été prévenu automatiquement.', icon:'💗', action:true }
+  };
+
+  function updateParent(uKey){
+    const m = messages[uKey] || messages.normal;
+
+    document.getElementById('pa-ring').className = 'breathe-ring ' + uKey;
+    document.getElementById('pa-icon').textContent = m.icon;
+
+    const headline = document.getElementById('pa-headline');
+    headline.textContent = m.headline;
+    headline.className = 'headline ' + uKey;
+
+    document.getElementById('pa-sub').textContent = m.sub;
+
+    const action = document.getElementById('pa-action');
+    action.classList.toggle('show', m.action);
+
+    document.getElementById('pa-count-normal').textContent   = normalCount;
+    document.getElementById('pa-count-moyen').textContent    = moyenCount;
+    document.getElementById('pa-count-critique').textContent = critiqueCount;
+  }
+
+  // ---------- Log (Médecin uniquement) ----------
+  function logEntry(uKey, urgence, probability){
+    const body = document.getElementById('log-body');
+    const div = document.createElement('div');
+    div.className = 'log-entry ' + uKey;
+    const ts = new Date().toLocaleTimeString('fr-FR');
+    div.innerHTML = `<span class="ts">[${ts}]</span> urgence=${urgence}, probabilité=${probability.toFixed(3)}`;
+    body.appendChild(div);
+    body.scrollTop = body.scrollHeight;
+    while(body.children.length > 60){ body.removeChild(body.firstChild); }
+  }
+
+  connect();
+</script>
+
+</body>
+</html>

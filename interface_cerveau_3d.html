@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EEG Brain 3D | Détection Crises Multi-Agent</title>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Outfit', -apple-system, sans-serif;
+            overflow: hidden;
+            background: #060a12;
+        }
+        #canvas-container { position: fixed; top: 0; left: 0; width: 100%; height: 100%; }
+
+        /* Splash screen */
+        #splash {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: linear-gradient(135deg, #050a14 0%, #0f172a 50%, #0a0f1a 100%);
+            z-index: 100;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            transition: opacity 0.8s ease, visibility 0.8s;
+        }
+        #splash.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+        #splash .logo { font-size: 3rem; margin-bottom: 16px; filter: drop-shadow(0 0 20px rgba(0,212,255,0.5)); }
+        #splash h1 { font-size: 1.6rem; font-weight: 700; color: #00d4ff; letter-spacing: -0.02em; margin-bottom: 8px; }
+        #splash .sub { font-size: 0.95rem; color: #64748b; margin-bottom: 32px; }
+        #splash .loader {
+            width: 48px; height: 4px; background: rgba(0,212,255,0.2); border-radius: 2px; overflow: hidden;
+        }
+        #splash .loader-bar { height: 100%; background: linear-gradient(90deg, #00d4ff, #22c55e); border-radius: 2px; animation: load 1.5s ease-in-out infinite; width: 30%; }
+        @keyframes load { 0% { transform: translateX(-100%); } 50% { transform: translateX(200%); } 100% { transform: translateX(-100%); } }
+        
+        #header {
+            position: fixed; top: 0; left: 0; right: 0;
+            background: linear-gradient(180deg, rgba(6,10,18,0.97) 0%, rgba(6,10,18,0) 100%);
+            padding: 16px 28px; z-index: 15;
+            display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 24px;
+            transition: transform 0.3s ease;
+        }
+        .presentation-mode #header { transform: translateY(-100%); }
+        #header .main { }
+        #header h1 { font-size: 1.25rem; font-weight: 700; color: #00d4ff; letter-spacing: -0.02em; }
+        #header p { font-size: 0.8rem; color: #64748b; margin-top: 2px; }
+        #header .badge { background: rgba(0,212,255,0.15); color: #00d4ff; padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; display: inline-block; margin-top: 6px; }
+        #patient-info {
+            background: rgba(15,23,42,0.8); border: 1px solid rgba(0,212,255,0.15);
+            padding: 10px 16px; border-radius: 10px; font-size: 0.8rem; color: #94a3b8;
+        }
+        #patient-info strong { color: #e2e8f0; }
+        #live-badge {
+            display: flex; align-items: center; gap: 6px; padding: 6px 12px;
+            background: rgba(34,197,94,0.2); border: 1px solid rgba(34,197,94,0.4);
+            border-radius: 8px; color: #22c55e; font-size: 0.75rem; font-weight: 600;
+        }
+        #live-badge .pulse { width: 6px; height: 6px; border-radius: 50%; background: #22c55e; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.5; transform: scale(1.2); } }
+        #header-actions { display: flex; gap: 10px; align-items: center; }
+        #header-actions a { color: #00d4ff; text-decoration: none; font-size: 0.9rem; }
+        #header-actions a:hover { text-decoration: underline; }
+        .btn-icon {
+            width: 40px; height: 40px; border-radius: 10px; border: 1px solid rgba(0,212,255,0.3);
+            background: rgba(0,212,255,0.1); color: #00d4ff; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; font-size: 1.1rem; transition: all 0.2s;
+        }
+        .btn-icon:hover { background: rgba(0,212,255,0.2); }
+
+        #panel {
+            position: fixed; bottom: 24px; left: 24px;
+            background: rgba(15, 23, 42, 0.95);
+            border: 1px solid rgba(0, 212, 255, 0.15);
+            border-radius: 16px;
+            padding: 20px 24px;
+            z-index: 15;
+            backdrop-filter: blur(12px);
+            transition: transform 0.3s ease;
+        }
+        .presentation-mode #panel { transform: translateX(-120%); }
+        #panel h3 { font-size: 0.8rem; color: #64748b; font-weight: 600; margin-bottom: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
+        #legend { display: flex; flex-direction: column; gap: 10px; }
+        #legend span { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; color: #e2e8f0; }
+        #legend .dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 12px currentColor; }
+        .dot.critique { background: #ef4444; color: #ef4444; }
+        .dot.moyen { background: #f97316; color: #f97316; }
+        .dot.normal { background: #22c55e; color: #22c55e; }
+
+        #hint {
+            position: fixed; top: 24px; right: 24px;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid rgba(0, 212, 255, 0.2);
+            padding: 10px 16px; border-radius: 10px;
+            font-size: 0.8rem; color: #94a3b8;
+            z-index: 15;
+            transition: transform 0.3s ease;
+        }
+        .presentation-mode #hint { transform: translateX(120%); }
+        #msg {
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+            background: rgba(15, 23, 42, 0.98);
+            border: 1px solid rgba(0, 212, 255, 0.2);
+            padding: 28px 36px; border-radius: 16px;
+            font-size: 1rem; color: #e2e8f0;
+            z-index: 20; text-align: center; display: none;
+        }
+        @media print { #header, #panel, #hint, .btn-icon, #splash { display: none !important; } }
+    </style>
+</head>
+<body>
+    <div id="splash">
+        <div class="logo">🧠</div>
+        <h1>Détection Intelligente des Crises EEG</h1>
+        <p class="sub">Système Multi-Agent • Cartographie 3D • Standard 10-20</p>
+        <div class="loader"><div class="loader-bar"></div></div>
+    </div>
+
+    <div id="canvas-container"></div>
+    
+    <div id="header">
+        <div class="main">
+            <h1>🧠 Détection Intelligente des Crises EEG</h1>
+            <p>Système Multi-Agent • Cartographie 3D • Standard international 10-20</p>
+            <span class="badge">EEG Néonatal / Pédiatrique</span>
+        </div>
+        <div id="patient-info">
+            <strong>ID:</strong> EEG-NEO-2025-XXXX &nbsp;|&nbsp;
+            <strong>Date:</strong> <span id="session-date"></span> &nbsp;|&nbsp;
+            <strong>Durée:</strong> <span id="session-duration"></span>
+        </div>
+        <div id="header-actions">
+            <div id="live-badge"><span class="pulse"></span> Live</div>
+            <a href="index.html">Dashboard</a>
+            <a href="interface_medical.html">Interface médicale</a>
+            <button class="btn-icon" id="btn-presentation" title="Mode présentation (plein écran)">📺</button>
+            <button class="btn-icon" id="btn-export" title="Exporter / Imprimer le rapport">📄</button>
+        </div>
+    </div>
+
+    <div id="hint">🖱️ Glisser : rotation • Molette : zoom</div>
+    <div id="msg"></div>
+
+    <div id="panel">
+        <h3>Niveau d'urgence par zone (10-20)</h3>
+        <p style="font-size:0.75rem;color:#64748b;margin-bottom:12px;">Rouge: ≥10% critique · Orange: ≥15% moyen · Vert: normal</p>
+        <div id="legend">
+            <span><span class="dot critique"></span> Critique</span>
+            <span><span class="dot moyen"></span> Moyen</span>
+            <span><span class="dot normal"></span> Normal</span>
+        </div>
+    </div>
+
+    <script>
+        let scene, camera, renderer, brainMesh, brainGroup, zoneSpheres = [], controls;
+        let data = [];
+        let brainRadius = 1;
+
+        const ELECTRODES_3D = [
+            { id: 'Fp1', theta: 0.6, phi: 0.32 }, { id: 'Fp2', theta: -0.6, phi: 0.32 },
+            { id: 'F7', theta: 1.25, phi: 0.48 }, { id: 'F3', theta: 0.6, phi: 0.48 }, { id: 'Fz', theta: 0, phi: 0.42 }, { id: 'F4', theta: -0.6, phi: 0.48 }, { id: 'F8', theta: -1.25, phi: 0.48 },
+            { id: 'T7', theta: 1.57, phi: 0.58 }, { id: 'C3', theta: 0.8, phi: 0.62 }, { id: 'Cz', theta: 0, phi: 0.58 }, { id: 'C4', theta: -0.8, phi: 0.62 }, { id: 'T8', theta: -1.57, phi: 0.58 },
+            { id: 'P7', theta: 1.2, phi: 0.82 }, { id: 'P3', theta: 0.6, phi: 0.82 }, { id: 'Pz', theta: 0, phi: 0.88 }, { id: 'P4', theta: -0.6, phi: 0.82 }, { id: 'P8', theta: -1.2, phi: 0.82 },
+            { id: 'O1', theta: 0.6, phi: 1.05 }, { id: 'O2', theta: -0.6, phi: 1.05 }
+        ];
+
+        function sphToCart(theta, phi) {
+            return {
+                x: Math.sin(phi) * Math.cos(theta),
+                y: Math.cos(phi),
+                z: Math.sin(phi) * Math.sin(theta)
+            };
+        }
+
+        function getZoneData(posIndex) {
+            const counts = { CRITIQUE: 0, MOYEN: 0, NORMAL: 0 };
+            let repIndex = posIndex;
+            let total = 0;
+            for (let i = posIndex; i < data.length; i += 19) {
+                total++;
+                const urg = (data[i]?.urgence ?? data[i]?.Urgence ?? 'NORMAL');
+                counts[urg] = (counts[urg] || 0) + 1;
+                if (total >= 500) break;
+            }
+            const pCrit = total > 0 ? counts.CRITIQUE / total : 0;
+            const pMoy = total > 0 ? counts.MOYEN / total : 0;
+            let dominant = 'NORMAL';
+            if (pCrit >= 0.10) dominant = 'CRITIQUE';
+            else if (pMoy >= 0.15 || (counts.MOYEN >= counts.NORMAL && counts.MOYEN > counts.CRITIQUE)) dominant = 'MOYEN';
+            else if (counts.CRITIQUE > counts.NORMAL && counts.CRITIQUE > counts.MOYEN) dominant = 'CRITIQUE';
+            else if (counts.MOYEN >= counts.NORMAL) dominant = 'MOYEN';
+            for (let i = posIndex; i < data.length; i += 19) {
+                if ((data[i]?.urgence ?? data[i]?.Urgence) === dominant) { repIndex = i; break; }
+            }
+            return { urgence: dominant, index: repIndex };
+        }
+
+        function createProceduralBrain() {
+            const geo = new THREE.SphereGeometry(1, 72, 56);
+            const pos = geo.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+                const n = Math.sqrt(x*x + y*y + z*z) || 1;
+                const nx = x/n, ny = y/n, nz = z/n;
+                const lat = Math.acos(Math.max(-1, Math.min(1, ny)));
+                const lon = Math.atan2(nz, nx);
+                const gyr = 0.06 * (Math.sin(lat * 18) * Math.cos(lon * 12) + Math.sin(lon * 14) * 0.6 + 0.8);
+                pos.setXYZ(i, nx * (1 + gyr), ny * (1 + gyr), nz * (1 + gyr));
+            }
+            pos.needsUpdate = true;
+            geo.computeVertexNormals();
+            const mat = new THREE.MeshPhongMaterial({
+                color: 0xd4a5a5, emissive: 0x8b6b5b, emissiveIntensity: 0.15,
+                shininess: 40, specular: 0xeeddcc
+            });
+            brainMesh = new THREE.Mesh(geo, mat);
+            brainMesh.scale.setScalar(1);
+            brainRadius = 1.05;
+        }
+
+        function applyBrainMaterial(mesh) {
+            mesh.traverse(c => {
+                if (c.isMesh && c.material) {
+                    const m = new THREE.MeshPhongMaterial({
+                        color: 0xd4a5a5,
+                        emissive: 0x6b4a3a,
+                        emissiveIntensity: 0.2,
+                        shininess: 50,
+                        specular: 0xffeedd
+                    });
+                    c.material = m;
+                }
+            });
+        }
+
+        function loadRealBrain(callback) {
+            const loader = new THREE.GLTFLoader();
+            const urls = ['brain.glb/scene.gltf', 'brain.glb', 'scene.gltf', 'https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@main/2.0/BrainStem/glTF-Binary/BrainStem.glb'];
+            let urlIndex = 0;
+            function tryLoad(src) {
+                loader.load(src,
+                    (gltf) => {
+                        brainMesh = gltf.scene;
+                        applyBrainMaterial(brainMesh);
+                        const box = new THREE.Box3().setFromObject(brainMesh);
+                        const center = new THREE.Vector3();
+                        box.getCenter(center);
+                        brainMesh.position.sub(center);
+                        const size = box.getSize(new THREE.Vector3());
+                        const maxDim = Math.max(size.x, size.y, size.z);
+                        brainMesh.scale.setScalar(2.4 / maxDim);
+                        box.setFromObject(brainMesh);
+                        box.getCenter(center);
+                        brainMesh.position.sub(center);
+                        brainRadius = 1.08;
+                        brainGroup = new THREE.Group();
+                        brainGroup.position.set(0, 0, 0);
+                        brainGroup.add(brainMesh);
+                        scene.add(brainGroup);
+                        document.getElementById('msg').style.display = 'none';
+                        hideSplash(); callback();
+                    },
+                    undefined,
+                    () => {
+                        urlIndex++;
+                        if (urlIndex < urls.length) tryLoad(urls[urlIndex]);
+                        else {
+                            createProceduralBrain();
+                            brainGroup = new THREE.Group();
+                            brainGroup.add(brainMesh);
+                            scene.add(brainGroup);
+                            document.getElementById('msg').innerHTML = 'Placez <b>brain.glb/scene.gltf</b> dans le dossier projet';
+                            document.getElementById('msg').style.display = 'block';
+                            hideSplash(); callback();
+                        }
+                    }
+                );
+            }
+            document.getElementById('msg').innerHTML = 'Chargement du cerveau 3D...';
+            document.getElementById('msg').style.display = 'block';
+            tryLoad(urls[0]);
+        }
+
+        function createZoneSpheres() {
+            zoneSpheres.forEach(s => scene.remove(s));
+            zoneSpheres = [];
+            const r = brainRadius;
+            ELECTRODES_3D.forEach((el, i) => {
+                const zone = getZoneData(i);
+                const urg = zone.urgence || 'NORMAL';
+                const color = urg === 'CRITIQUE' ? 0xef4444 : urg === 'MOYEN' ? 0xf97316 : 0x22c55e;
+                const pos = sphToCart(el.theta, el.phi);
+                const geo = new THREE.SphereGeometry(0.045, 20, 20);
+                const mat = new THREE.MeshPhongMaterial({
+                    color, emissive: color, emissiveIntensity: 0.5,
+                    shininess: 90
+                });
+                const sph = new THREE.Mesh(geo, mat);
+                sph.position.set(pos.x * r, pos.y * r, pos.z * r);
+                sph.userData = { index: zone.index, id: el.id, urgence: urg };
+                brainGroup ? brainGroup.add(sph) : scene.add(sph);
+                zoneSpheres.push(sph);
+            });
+        }
+
+        async function loadData() {
+            try {
+                const res = await fetch('/api/data');
+                data = await res.json();
+            } catch (e) { data = []; }
+            if (!Array.isArray(data)) data = [];
+        }
+
+        function init() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050a14);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 0.1, 3.2);
+
+            const amb = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(amb);
+            const key = new THREE.DirectionalLight(0xffffff, 1);
+            key.position.set(2, 3, 2);
+            scene.add(key);
+            const fill = new THREE.DirectionalLight(0x88ccff, 0.3);
+            fill.position.set(-1, 1, -1);
+            scene.add(fill);
+            const rim = new THREE.DirectionalLight(0xffddcc, 0.25);
+            rim.position.set(0, -0.5, -1);
+            scene.add(rim);
+
+            loadRealBrain(() => createZoneSpheres());
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.target.set(0, 0, 0);
+            controls.minDistance = 1.5;
+            controls.maxDistance = 6;
+
+            renderer.domElement.addEventListener('mousemove', (e) => {
+                const mouse = new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+                const raycaster = new THREE.Raycaster();
+                raycaster.setFromCamera(mouse, camera);
+                const hits = raycaster.intersectObjects(zoneSpheres);
+                renderer.domElement.style.cursor = hits.length ? 'pointer' : 'grab';
+            });
+
+            const clock = new THREE.Clock();
+            function animate() {
+                requestAnimationFrame(animate);
+                const t = clock.getElapsedTime();
+                if (brainGroup) brainGroup.rotation.y += 0.003;
+                zoneSpheres.forEach(sph => {
+                    const urg = sph.userData.urgence;
+                    if (urg === 'CRITIQUE' || urg === 'MOYEN') {
+                        const pulse = 1 + 0.15 * Math.sin(t * 2.5);
+                        sph.scale.setScalar(pulse);
+                        if (sph.material.emissiveIntensity !== undefined) {
+                            sph.material.emissiveIntensity = 0.5 + 0.3 * Math.sin(t * 2);
+                        }
+                    }
+                });
+                controls.update();
+                renderer.render(scene, camera);
+            }
+            animate();
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        function hideSplash() {
+            document.getElementById('splash').classList.add('hidden');
+        }
+
+        function updateSessionInfo() {
+            const d = new Date();
+            document.getElementById('session-date').textContent = d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+            const total = data.length;
+            const segPerMin = 60;
+            const mins = total > 0 ? Math.round(total / 19 / segPerMin) : 0;
+            document.getElementById('session-duration').textContent = mins > 0 ? mins + ' min' : '-';
+        }
+
+        document.getElementById('btn-presentation').addEventListener('click', () => {
+            document.body.classList.toggle('presentation-mode');
+            const isPres = document.body.classList.contains('presentation-mode');
+            if (!document.fullscreenElement && isPres) {
+                document.documentElement.requestFullscreen?.();
+            } else if (document.fullscreenElement && !isPres) {
+                document.exitFullscreen?.();
+            }
+        });
+        document.addEventListener('fullscreenchange', () => {
+            if (!document.fullscreenElement) document.body.classList.remove('presentation-mode');
+        });
+
+        document.getElementById('btn-export').addEventListener('click', () => {
+            window.print();
+        });
+
+        loadData().then(() => {
+            updateSessionInfo();
+            init();
+        });
+    </script>
+</body>
+</html>
